@@ -1,0 +1,91 @@
+# NBA 每日战报（GitHub Actions 自动运行）
+
+每天北京时间 **14:30**，GitHub 自动生成 NBA 战报：抓 ESPN 公开接口的赛果、
+东西部排名和赛程预告，生成 HTML 并用 Playwright 渲染整页长图 PNG，
+归档到本仓库 `nba/` 目录，然后发邮件（附件 HTML+PNG）和 PushPlus 推送。
+
+历史战报查看（稳定链接，jsdelivr CDN）：
+
+```
+https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD.html
+https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD.png
+```
+
+## 第一次使用：填 Secrets（必须，否则发送步骤报错标红）
+
+仓库页面 → **Settings → Secrets and variables → Actions → New repository secret**，
+逐个添加下面 6 个（名称必须完全一致）：
+
+| Secret 名称 | 填什么 | 示例 |
+|---|---|---|
+| `PUSHPLUS_TOKEN` | PushPlus 令牌（pushplus.plus 登录后在「个人中心」复制） | `a1b2c3...` |
+| `SMTP_HOST` | 发件邮箱的 SMTP 服务器 | QQ 邮箱填 `smtp.qq.com`；Gmail 填 `smtp.gmail.com` |
+| `SMTP_PORT` | SMTP 端口 | `465` |
+| `SMTP_USER` | 发件邮箱地址 | `你的QQ号@qq.com` |
+| `SMTP_PASS` | 邮箱**授权码**（不是登录密码） | QQ 邮箱：设置→账号→开启 SMTP 后生成的授权码；Gmail：应用专用密码 |
+| `MAIL_TO` | 收件人邮箱 | `mqcn@qq.com` |
+
+注意：`SMTP_PASS` 千万不要填邮箱登录密码，要填授权码/应用专用密码。
+Secrets 只存在 GitHub 的加密存储里，代码和仓库里都没有真实凭据。
+
+### 可选：用 LLM 生成叙述文字（不填也能跑）
+
+默认战报文字由数据驱动的模板生成（结合分差、得分王、排名、连胜组织成
+叙述段落）。如果想让文字更像体育报纸的编辑稿，可以再填 3 个可选 Secret，
+脚本会调用 OpenAI 兼容接口生成叙述（只喂抓到的结构化数据，要求不编造、
+区分官宣/传闻；调用失败自动回退模板并在日志注明，不影响发送）：
+
+| Secret 名称 | 填什么 | 示例 |
+|---|---|---|
+| `LLM_API_KEY` | 模型服务的 API Key | `sk-...` |
+| `LLM_BASE_URL` | OpenAI 兼容接口地址（不填默认 `https://api.openai.com/v1`） | `https://api.deepseek.com/v1` |
+| `LLM_MODEL` | 模型名（不填默认 `gpt-4o-mini`） | `deepseek-chat` |
+
+只填 `LLM_API_KEY` 用官方 OpenAI；用国产模型就把 `LLM_BASE_URL` 和
+`LLM_MODEL` 一起填上对应服务的地址和模型名。
+
+## 手动触发 / 补跑
+
+仓库页面 → **Actions → NBA 每日战报 → Run workflow**：
+
+- 直接点 Run workflow：按北京时间今天生成并发送一期（填完 Secrets 后先这样验证一次）。
+- 补跑某天：在 `date` 输入框填 `YYYY-MM-DD` 再运行，会生成那一天日期的战报文件。
+  赛果按战报日期锁定：取北京时间该日凌晨至上午已结束的比赛
+  （美东前一晚）；若该日比赛尚未打完（提前手动运行），脚本会回退到
+  最近完赛日并在战报里明确写明，不会冒充当天赛果。
+
+## 改发送时间
+
+编辑 `.github/workflows/nba-daily.yml` 里的 cron。GitHub cron 用 **UTC 时间**，
+北京时间 = UTC + 8 小时：
+
+| 北京时间 | UTC | cron 表达式 |
+|---|---|---|
+| 14:30 | 06:30 | `30 6 * * *`（当前） |
+| 07:30 | 前一天 23:30 | `30 23 * * *` |
+| 09:00 | 01:00 | `0 1 * * *` |
+| 11:00 | 03:00 | `0 3 * * *` |
+| 12:00 | 04:00 | `0 4 * * *` |
+
+提示：NBA 比赛美东晚间开打，北京时间上午 8 点后陆续开赛、11 点左右基本打完。
+14:30 发时当天比赛大多已结束，战报赛果是北京时间当天凌晨到上午打完的比赛，
+次日赛程是北京时间次日凌晨的比赛。
+另外 GitHub 定时任务在高峰期可能延迟几分钟到几十分钟，属正常现象。
+
+## 失败了怎么看
+
+Actions 页面点进失败的那次运行，看红色步骤的日志：
+
+- 「生成战报」失败：多半是 ESPN 接口暂时不可用（脚本会自动重试 3 次），
+  或停赛期没有已完赛比赛。手动重新 Run workflow 即可。
+- 「发送邮件和 PushPlus」失败：日志会写明是哪个 Secret 缺失、SMTP 登录失败
+  还是 PushPlus 返回异常。归档文件此时已经提交进仓库，不会丢；
+  修好 Secrets 后手动补跑即可。脚本绝不假成功：任一渠道失败，整个 workflow 标红。
+
+## 本地运行（可选）
+
+```bash
+pip install -r requirements.txt
+python -m playwright install chromium
+python scripts/nba_daily.py --generate-only   # 只生成 nba/ 下的 HTML+PNG
+```
