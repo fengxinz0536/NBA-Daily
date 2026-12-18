@@ -1,0 +1,87 @@
+name: NBA 每日战报
+
+on:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "补跑日期 YYYY-MM-DD（留空 = 北京时间今天）"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nba-daily
+  cancel-in-progress: false
+
+jobs:
+  nba-daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖和 Playwright Chromium
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+
+      - name: 生成战报（HTML + 长图 PNG）
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+        run: |
+          if [ -n "${{ inputs.date }}" ]; then
+            python scripts/nba_daily.py --generate-only --date "${{ inputs.date }}"
+          else
+            python scripts/nba_daily.py --generate-only
+          fi
+
+      - name: 归档提交回仓库
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add nba/nba-*.html nba/nba-*.png
+          if git diff --cached --quiet; then
+            echo "归档文件无变化，跳过提交。"
+          else
+            git commit -m "nba daily $(TZ=Asia/Shanghai date +%F)"
+            git push
+          fi
+
+      - name: 发送邮件和 PushPlus（失败则 workflow 标红）
+        env:
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: |
+          if [ -n "${{ inputs.date }}" ]; then
+            python scripts/nba_daily.py --send-only --date "${{ inputs.date }}"
+          else
+            python scripts/nba_daily.py --send-only
+          fi
+
+      - name: 上传本期文件为构建产物（排查用）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nba-daily-report
+          path: |
+            nba/nba-*.html
+            nba/nba-*.png
+          if-no-files-found: ignore
+          retention-days: 14
