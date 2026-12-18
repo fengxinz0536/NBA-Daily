@@ -2,7 +2,8 @@
 
 每天北京时间 **14:30**，GitHub 自动生成 NBA 战报：抓 ESPN 公开接口的赛果、
 东西部排名和赛程预告，生成 HTML 并用 Playwright 渲染整页长图 PNG，
-归档到本仓库 `nba/` 目录，然后发邮件（附件 HTML+PNG）和 PushPlus 推送。
+归档到本仓库 `nba/` 目录，然后 PushPlus 推送（邮件为可选渠道，
+配置了才发，不配置自动跳过）。
 
 历史战报查看（稳定链接，jsdelivr CDN）：
 
@@ -11,14 +12,25 @@ https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD.html
 https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD.png
 ```
 
-## 第一次使用：填 Secrets（必须，否则发送步骤报错标红）
+## 第一次使用：填 Secrets（必填的只有 1 个）
 
 仓库页面 → **Settings → Secrets and variables → Actions → New repository secret**，
-逐个添加下面 6 个（名称必须完全一致）：
+添加下面这个必填项（名称必须完全一致）：
 
 | Secret 名称 | 填什么 | 示例 |
 |---|---|---|
 | `PUSHPLUS_TOKEN` | PushPlus 令牌（pushplus.plus 登录后在「个人中心」复制） | `a1b2c3...` |
+
+PushPlus 是必备推送：没填或推送失败，workflow 会报错标红，绝不假成功。
+
+### 可选：发邮件（不填就不发，不影响 PushPlus）
+
+想同时收到邮件（正文完整战报 + 链接，附件 HTML+PNG）时，再填下面 5 个；
+一个都不填则跳过邮件、日志注明「未配置邮件，已跳过」，不算失败。
+填了就必须填全，配置不完整或发送失败会报错标红。
+
+| Secret 名称 | 填什么 | 示例 |
+|---|---|---|
 | `SMTP_HOST` | 发件邮箱的 SMTP 服务器 | QQ 邮箱填 `smtp.qq.com`；Gmail 填 `smtp.gmail.com` |
 | `SMTP_PORT` | SMTP 端口 | `465` |
 | `SMTP_USER` | 发件邮箱地址 | `你的QQ号@qq.com` |
@@ -78,9 +90,10 @@ Actions 页面点进失败的那次运行，看红色步骤的日志：
 
 - 「生成战报」失败：多半是 ESPN 接口暂时不可用（脚本会自动重试 3 次），
   或停赛期没有已完赛比赛。手动重新 Run workflow 即可。
-- 「发送邮件和 PushPlus」失败：日志会写明是哪个 Secret 缺失、SMTP 登录失败
-  还是 PushPlus 返回异常。归档文件此时已经提交进仓库，不会丢；
-  修好 Secrets 后手动补跑即可。脚本绝不假成功：任一渠道失败，整个 workflow 标红。
+- 「发送邮件和 PushPlus」失败：日志会写明是 PUSHPLUS_TOKEN 缺失、PushPlus
+  返回异常，还是已配置的邮件 SMTP 登录失败（邮件没配置时会跳过，不会因此失败）。
+  归档文件此时已经提交进仓库，不会丢；修好 Secrets 后手动补跑即可。
+  脚本绝不假成功：PushPlus 失败或已配置的邮件失败，整个 workflow 标红。
 
 ## 本地运行（可选）
 
