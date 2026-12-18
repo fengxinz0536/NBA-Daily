@@ -11,7 +11,8 @@
    叙述文字（只喂结构化数据、要求不编造），失败自动回退模板并记录日志。
 3. Playwright 手机宽度视口渲染整页长图 PNG（密排杂志版式）。
 4. 按日期归档到仓库 nba/ 目录：nba-YYYY-MM-DD.html / .png（workflow 负责 commit）。
-5. 发邮件（SMTP，正文完整战报 + 链接，附件 HTML+PNG）和 PushPlus 推送。
+5. PushPlus 推送（必备）；邮件为可选渠道，配置了 SMTP Secrets 才发
+   （正文完整战报 + 链接，附件 HTML+PNG），没配置就跳过、不算失败。
 
 日期逻辑：战报日期为北京时间当天。14:30 运行时，赛果取北京时间当天
 凌晨至上午已结束的比赛（美东前一晚，即美东日期 = 战报日期 - 1）；
@@ -26,10 +27,11 @@
     python scripts/nba_daily.py --date 2026-12-18   # 指定战报日期（补跑）
 
 环境变量（GitHub Secrets 注入）：
-    PUSHPLUS_TOKEN
-    SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / MAIL_TO
+    PUSHPLUS_TOKEN（必填）
+    SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / MAIL_TO（可选，想发邮件时再填）
     LLM_API_KEY / LLM_BASE_URL / LLM_MODEL（可选，不填走模板叙述）
-任一发送渠道配置缺失或失败：打印明确错误并以非零状态退出，绝不假成功。
+PushPlus 未配置或推送失败、已配置的邮件发送失败：打印明确错误并以
+非零状态退出，绝不假成功。邮件未配置则跳过并在日志注明，不算失败。
 """
 
 import argparse
@@ -1260,8 +1262,12 @@ def send_email(report_date, text_body, html_path, png_path):
         ("SMTP_HOST", host), ("SMTP_USER", user),
         ("SMTP_PASS", password), ("MAIL_TO", mail_to),
     ] if not v]
+    if len(missing) == 4:
+        # 邮件是可选渠道：一个 SMTP Secret 都没配 = 不想发邮件，跳过不算失败
+        log("未配置邮件，已跳过（想发邮件时再填 SMTP_* 和 MAIL_TO Secrets）")
+        return
     if missing:
-        raise RuntimeError(f"邮件未发送：缺少 Secrets {', '.join(missing)}")
+        raise RuntimeError(f"邮件未发送：SMTP 配置不完整，缺少 Secrets {', '.join(missing)}")
 
     msg = EmailMessage()
     msg["Subject"] = f"NBA日报 {report_date:%Y-%m-%d}"
