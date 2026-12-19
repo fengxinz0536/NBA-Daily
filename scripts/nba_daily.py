@@ -516,8 +516,9 @@ def injury_cn(text):
     return out.strip(" ,，、")
 
 
-def fetch_injuries(hours=72, limit=12):
-    """近 hours 小时内更新的伤病动态（已中文化）。失败返回 None。"""
+def fetch_injuries(hours=72, limit=40):
+    """近 hours 小时内更新的伤病动态（已中文化）。失败返回 None。
+    返回的是候选池，真正上版前由 major_injuries 过滤。"""
     try:
         data = fetch_json(INJURIES_URL)
     except Exception as e:  # noqa: BLE001
@@ -549,6 +550,45 @@ def fetch_injuries(hours=72, limit=12):
             })
     items.sort(key=lambda x: x["when"], reverse=True)
     return items[:limit]
+
+
+# 重大伤病判定：用户明确不想看伤病罗列（2026-12-19），联盟资讯里
+# 最多保留 1-2 条真正重大的球星伤病（明星球员长期缺阵/赛季报销级），
+# 普通伤病一条不列。杨瀚森本人伤情只进中国球员板块，不进这里。
+SEVERE_INJURY_WORDS = ("手术", "跟腱", "骨折", "脑震荡")
+
+
+def major_injuries(injuries, cap=2):
+    """从伤病候选池里只挑重大球星伤病，最多 cap 条。
+
+    标准（代码层过滤，不靠 LLM 自觉）：球员在中文名映射表内（有知名度）
+    且状态为缺阵，且预计复出在 14 天以后，或伤情含手术/跟腱/骨折/脑震荡
+    等重伤关键词。按预计复出日远近排序。injuries 为 None 时原样返回。
+    """
+    if injuries is None:
+        return None
+    known = set(PLAYER_CN.values())
+    today = datetime.now(timezone.utc).date()
+    picked = []
+    for inj in injuries:
+        if inj["player"] == "杨瀚森" or inj["player"] not in known:
+            continue
+        if inj["status"] != "缺阵":
+            continue
+        ret = inj.get("return_date") or ""
+        long_term = False
+        try:
+            long_term = (datetime.strptime(ret, "%Y-%m-%d").date() - today).days >= 14
+        except ValueError:
+            pass
+        severe = any(w in (inj.get("reason") or "") for w in SEVERE_INJURY_WORDS)
+        if long_term or severe:
+            picked.append((ret or "9999-12-31", inj))
+    picked.sort(key=lambda x: x[0], reverse=True)
+    out = [inj for _, inj in picked[:cap]]
+    log(f"伤病过滤：候选 {len(injuries)} 条，重大球星伤病保留 {len(out)} 条"
+        f"（上限 {cap}，普通伤病不列）。")
+    return out
 
 
 def fetch_yang_injury():
@@ -766,7 +806,7 @@ def star_summary_cn(headline, description, label, kind):
             "具体细节以 ESPN 原文与官方发布为准。")
 
 
-def fetch_star_news(hours=72, limit=8):
+def fetch_star_news(hours=72, limit=10):
     """球星/联盟场外资讯（代言、中国行、处罚、扩军等）+ 话题类报道。
 
     返回 {"star": [...], "topic": [...]}，每条含 label（官宣/传闻）、
@@ -810,7 +850,7 @@ def fetch_star_news(hours=72, limit=8):
         })
     star.sort(key=lambda x: (not x["keyword_hit"], -x["when"].timestamp()))
     topic.sort(key=lambda x: -x["when"].timestamp())
-    return {"star": star[:limit], "topic": topic[:4]}
+    return {"star": star[:limit], "topic": topic[:6]}
 
 
 def fetch_topic_rss(limit=4):
@@ -858,14 +898,16 @@ def fetch_topic_rss(limit=4):
 def filler_budget(n_games, yang_has_news):
     """篇幅预算：比赛越少、资讯填补越多；中国球员板块省略时再多补，
     增补与省略互相抵消，整体长图高度与六板块满配时接近。"""
+    # 伤病最多 2 条重大球星伤病（用户不想看伤病罗列），腾出的篇幅
+    # 由球星资讯/话题补上，总篇幅不变。
     if n_games >= 8:
-        budget = {"star": 0, "topic": 0, "injuries": 8}
+        budget = {"star": 3, "topic": 2, "injuries": 2}
     elif n_games >= 5:
-        budget = {"star": 2, "topic": 1, "injuries": 8}
+        budget = {"star": 5, "topic": 3, "injuries": 2}
     elif n_games >= 1:
-        budget = {"star": 4, "topic": 2, "injuries": 6}
+        budget = {"star": 6, "topic": 3, "injuries": 2}
     else:  # 无比赛日：资讯为主力
-        budget = {"star": 6, "topic": 3, "injuries": 6}
+        budget = {"star": 8, "topic": 4, "injuries": 2}
     if not yang_has_news and n_games < 8:
         budget["star"] += 2
     return budget
@@ -1057,29 +1099,26 @@ def template_narrative(report_date, data):
         sec3_items.append(f"[球星·{s['label']}] {s['summary_cn']}")
     for s in topic_news[:budget["topic"]]:
         sec3_items.append(f"[话题] {s['summary_cn']}")
+    # 伤病只列重大球星伤病（已由 major_injuries 过滤，最多 2 条），
+    # 不罗列普通伤病名单、不写溢出说明。
     inj_cap = max(0, min(budget["injuries"], 13 - len(sec3_items)))
-    if injuries and len(injuries) > inj_cap and inj_cap > 0:
-        inj_cap -= 1  # 给「另有N名」溢出说明留一条，总量不超 13
     if injuries:
         for inj in injuries[:inj_cap]:
             ret = f"，预计{inj['return_date']}复出" if inj["return_date"] else ""
             reason = f"（{inj['reason']}）" if inj["reason"] else ""
             sec3_items.append(f"[伤病] {inj['team']} {inj['player']} {inj['status']}{reason}{ret}。")
-        if len(injuries) > inj_cap:
-            sec3_items.append(f"[伤病] 近三日另有{len(injuries) - inj_cap}名球员更新伤病状态，"
-                              "名单较长，本期只列最新动态。")
     if not sec3_items:
         if trades is None and injuries is None and data.get("star_news") is None:
             sec3_items = ["新闻与伤病接口暂时不可用，本期省略这一板块内容。"]
         else:
-            sec3_items = ["近两日无重要交易消息，近三日无新的伤病与球星资讯，联盟暂时风平浪静。"]
+            sec3_items = ["近两日无重要交易与球星资讯，联盟暂时风平浪静。"]
     trade_n = len(trades) if trades else 0
     if star_fill or topic_news[:budget["topic"]]:
         sec3_head = "比赛不多，球星资讯与球迷话题补上"
     elif trade_n:
         sec3_head = f"交易市场有{trade_n}条新动态，官宣传闻分开看"
     else:
-        sec3_head = "伤病名单更新，交易市场暂时安静"
+        sec3_head = "交易市场暂时安静，联盟资讯从简"
 
     # 04 中国球员追踪（无消息整块省略，sec4 为 None，编号由版式自适应）
     if yang_has_news:
@@ -1222,7 +1261,7 @@ def llm_narrative(report_date, data, fallback):
         "常用译名（如 Tyrese Maxey 写马克西、Joel Embiid 写恩比德、"
         "Jamal Murray 写贾马尔·穆雷、Giannis Antetokounmpo 写字母哥），"
         "不确定的用音译，不要保留英文原名；一句话总结、板块标题、正文"
-        "全部用中文，JSON 里不要出现英文人名。内容规则：①yang_has_news 为 false 时，当天没有中国球员/杨瀚森消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提杨瀚森；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条。文风像体育报纸：密排、叙述段落、每板块先一句话"
+        "全部用中文，JSON 里不要出现英文人名。内容规则：①yang_has_news 为 false 时，当天没有中国球员/杨瀚森消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提杨瀚森；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写杨瀚森本人（他的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病。文风像体育报纸：密排、叙述段落、每板块先一句话"
         "小标题再正文。只返回 JSON，不要解释，字段如下："
         "summary（一句话总结）, sec1_headline, sec1_intro（一段）, "
         "game_notes（与 finals 等长的字符串数组，每场1-2句点评）, "
@@ -1266,6 +1305,16 @@ def llm_narrative(report_date, data, fallback):
             log("警告：LLM 的 sec4 未提杨瀚森，回退模板 sec4。")
             out["sec4_headline"] = fallback["sec4_headline"]
             out["sec4_paras"] = fallback["sec4_paras"]
+    # sec4 伤病名单校验：正文出现 2 名以上其他球员（塞了全联盟伤病
+    # 名单的典型特征）则回退模板 sec4；杨瀚森本人伤情不受影响。
+    if data["yang"]["has_news"] and out.get("sec4_paras"):
+        sec4_text = "".join(out["sec4_paras"])
+        others = [cn for cn in set(PLAYER_CN.values())
+                  if cn != "杨瀚森" and len(cn) >= 2 and cn in sec4_text]
+        if len(others) >= 2:
+            log(f"警告：LLM sec4 疑似塞入伤病名单（提到{others[:5]}），回退模板 sec4。")
+            out["sec4_headline"] = fallback["sec4_headline"]
+            out["sec4_paras"] = fallback["sec4_paras"]
     # sec2 校验：提到的得分数字须能在 top_scorers 里找到对应球员，
     # 出现数据里没有的「XX分」且球员名不在榜单时整段回退模板
     if data["scorers"]:
@@ -1282,7 +1331,17 @@ def llm_narrative(report_date, data, fallback):
         # 无消息整块省略，不信任模型自觉，强制清空
         out["sec4_headline"], out["sec4_paras"] = None, None
     if isinstance(out.get("sec3_items"), list):
-        out["sec3_items"] = out["sec3_items"][:13]  # 篇幅封顶
+        # 伤病条封顶 2 条（代码层过滤，不靠模型自觉），其余条目保留
+        kept, inj_n = [], 0
+        for item in out["sec3_items"]:
+            if item.startswith("[伤病]"):
+                inj_n += 1
+                if inj_n > 2:
+                    continue
+            kept.append(item)
+        if inj_n > 2:
+            log(f"警告：LLM sec3 伤病条 {inj_n} 条超上限，已砍到 2 条。")
+        out["sec3_items"] = kept[:13]  # 篇幅封顶
     out["source"] = f"llm:{model}"
     log(f"LLM 叙述已生成（模型 {model}）。")
     return out
@@ -1687,7 +1746,7 @@ def collect_data(report_date):
     finals, upcoming = result["finals"], result["upcoming"]
     scorers = top_scorers(finals)
     yang = fetch_yang_hansen(finals, upcoming, report_date)
-    injuries = fetch_injuries()
+    injuries = major_injuries(fetch_injuries())
     trades = fetch_trades()
     star_news = fetch_star_news()
     topic_rss = fetch_topic_rss()
