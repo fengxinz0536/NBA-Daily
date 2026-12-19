@@ -2,8 +2,9 @@
 
 每天北京时间 **14:30**，GitHub 自动生成 NBA 战报：抓 ESPN 公开接口的赛果、
 东西部排名和赛程预告，生成 HTML 并用 Playwright 渲染整页长图 PNG，
-归档到本仓库 `nba/` 目录，然后 PushPlus 推送（邮件为可选渠道，
-配置了才发，不配置自动跳过）。
+归档到本仓库 `nba/` 目录，然后 PushPlus 推送（html 模板，微信里
+直接显示日报长图，附完整战报链接；邮件为可选渠道，配置了才发，
+不配置自动跳过）。
 
 历史战报查看（稳定链接，jsdelivr CDN）：
 
@@ -22,6 +23,9 @@ https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD.png
 | `PUSHPLUS_TOKEN` | PushPlus 令牌（pushplus.plus 登录后在「个人中心」复制） | `a1b2c3...` |
 
 PushPlus 是必备推送：没填或推送失败，workflow 会报错标红，绝不假成功。
+推送用 html 模板，正文是一句话总结 + 长图（jsdelivr 图片链接，发送前
+脚本会探活 CDN 是否同步）+ 完整战报链接；html 模板发送失败会自动
+回退文本模板重发一次（只有总结和链接），两次都失败才标红。
 
 ### 可选：发邮件（不填就不发，不影响 PushPlus）
 
