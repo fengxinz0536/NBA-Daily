@@ -484,6 +484,132 @@ def fetch_yang_hansen(finals, upcoming, report_date=None):
             "has_news": True}
 
 
+# ---------- 中国球员海外动态（杨瀚森之外） ----------
+# 用户规则（2026-12-19）：中国球员栏目不只有杨瀚森，WNBA 中国女篮
+# 球员、在美高/美国职业联赛（G League、NCAA 等）的中国球员有真实
+# 资讯也一并放进栏目；没有就按原规则省略，不编造、不硬凑。
+# 数据源：ESPN WNBA 赛果/boxscore + WNBA/NCAA/NBA 新闻关键词筛选
+# （按球员英文名匹配，抓不到就不放）。
+CHINESE_PLAYERS = [
+    # (中文名, 英文名匹配词, 所属/联赛说明)
+    ("李月汝", ("Li Yueru", "Yueru Li"), "WNBA达拉斯飞翼"),
+    ("韩旭", ("Han Xu", "Xu Han"), "WNBA纽约自由人"),
+    ("李梦", ("Li Meng", "Meng Li"), "中国女篮"),
+    ("杨舒予", ("Yang Shuyu", "Shuyu Yang"), "中国女篮"),
+    ("王思雨", ("Wang Siyu", "Siyu Wang"), "中国女篮"),
+    ("张子宇", ("Zhang Ziyu", "Ziyu Zhang"), "中国女篮"),
+    ("邓雨婷", ("Deng Yuting", "Yuting Deng"), "NCAA"),
+    ("冉珂嘉", ("Ran Kejia", "Kejia Ran"), "NCAA"),
+    ("崔永熙", ("Cui Yongxi", "Yongxi Cui"), "G League"),
+    ("赵维伦", ("Zhao Weilun", "Weilun Zhao"), "NCAA"),
+    ("淡厚然", ("Dan Houran", "Houran Dan"), "NCAA"),
+    ("曾凡博", ("Zeng Fanbo", "Fanbo Zeng"), "G League"),
+]
+CHINESE_NEWS_SOURCES = [
+    ("WNBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/news"),
+    ("NCAA女篮", "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/news"),
+    ("NCAA男篮", "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/news"),
+]
+WNBA_API = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba"
+
+
+def _chinese_wnba_games(game_day):
+    """WNBA 当日完赛里中国球员的 boxscore 数据。休赛期/无数据返回 []。"""
+    items = []
+    try:
+        data = fetch_json(f"{WNBA_API}/scoreboard",
+                          params={"dates": game_day.strftime("%Y%m%d")})
+    except Exception as e:  # noqa: BLE001
+        log(f"WNBA 赛果抓取失败，本期省略: {e}")
+        return items
+    wnba_players = {en: (cn, league) for cn, ens, league in CHINESE_PLAYERS
+                    if league.startswith("WNBA") for en in ens}
+    for event in data.get("events") or []:
+        comp = (event.get("competitions") or [{}])[0]
+        if not ((comp.get("status") or {}).get("type") or {}).get("completed"):
+            continue
+        try:
+            summary = fetch_json(f"{WNBA_API}/summary",
+                                 params={"event": event.get("id")})
+        except Exception:  # noqa: BLE001
+            continue
+        for team in (summary.get("boxscore") or {}).get("players") or []:
+            team_name = (team.get("team") or {}).get("displayName", "")
+            for block in team.get("statistics") or []:
+                names = block.get("names") or []
+                for athlete in block.get("athletes") or []:
+                    disp = (athlete.get("athlete") or {}).get("displayName", "")
+                    if disp not in wnba_players:
+                        continue
+                    cn, league = wnba_players[disp]
+                    if athlete.get("didNotPlay"):
+                        text = f"{cn}（{league}）本场未出场。"
+                    else:
+                        stats = dict(zip(names, athlete.get("stats") or []))
+                        text = (f"{cn}（{league}）本场出场 {stats.get('MIN', '?')} 分钟，"
+                                f"得到 {stats.get('PTS', '?')} 分、{stats.get('REB', '?')} 篮板、"
+                                f"{stats.get('AST', '?')} 助攻。")
+                    items.append({"player": cn, "league": league, "source": "WNBA赛果",
+                                  "headline": "", "description": "",
+                                  "summary_cn": text})
+    return items
+
+
+def fetch_chinese_players(game_day, hours=72, limit=3):
+    """杨瀚森之外的中国球员当日资讯：WNBA 赛果数据 + ESPN 新闻筛选。
+
+    只放真实抓到的资讯（按球员英文名匹配新闻标题/摘要，近 hours 小时），
+    抓不到返回 []，栏目按原规则省略。失败不影响出刊。
+    """
+    items = _chinese_wnba_games(game_day)
+    seen_headlines = set()
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    sources = list(CHINESE_NEWS_SOURCES)
+    articles_by_source = []
+    for label, url in sources:
+        try:
+            data = fetch_json(url, params={"limit": 50})
+            articles_by_source.append((label, data.get("articles") or []))
+        except Exception as e:  # noqa: BLE001
+            log(f"中国球员资讯源 {label} 抓取失败，本期跳过: {e}")
+    nba_articles = fetch_news_articles()
+    if nba_articles:
+        articles_by_source.append(("NBA", nba_articles))
+    for label, articles in articles_by_source:
+        for article in articles:
+            headline = article.get("headline", "")
+            description = article.get("description", "")
+            if not headline or headline in seen_headlines:
+                continue
+            try:
+                when = datetime.strptime(article.get("published", ""),
+                                         "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+            if when < cutoff:
+                continue
+            text = f"{headline} {description}"
+            for cn, ens, league in CHINESE_PLAYERS:
+                if any(re.search(rf"\b{re.escape(en)}\b", text) for en in ens):
+                    seen_headlines.add(headline)
+                    items.append({
+                        "player": cn, "league": league, "source": label,
+                        "headline": headline, "description": description,
+                        "summary_cn": (f"据 ESPN {label} 报道，{cn}（{league}）有新动态，"
+                                       "具体细节以 ESPN 原文为准。"),
+                    })
+                    break
+    items = items[:limit]
+    log(f"中国球员海外资讯（杨瀚森之外）：{len(items)} 条"
+        f"{[i['player'] for i in items] if items else ''}")
+    return items
+
+
+def chinese_has_news(data):
+    """中国球员栏目判定：杨瀚森或任一海外中国球员有当日资讯即出现。"""
+    return bool(data["yang"]["has_news"] or data.get("chinese_players"))
+
+
 # ---------- 伤病 / 交易（中文化） ----------
 
 INJURY_STATUS_CN = {
@@ -993,11 +1119,13 @@ def template_narrative(report_date, data):
     """
     finals, scorers, standings = data["finals"], data["scorers"], data["standings"]
     yang, yang_has_news = data["yang"]["text"], data["yang"]["has_news"]
+    chinese_players = data.get("chinese_players") or []
+    has_chinese = yang_has_news or bool(chinese_players)
     star_news = (data.get("star_news") or {}).get("star") or []
     topic_news = list((data.get("star_news") or {}).get("topic") or [])
     topic_news += data.get("topic_rss") or []
     n = len(finals)
-    budget = filler_budget(n, yang_has_news)
+    budget = filler_budget(n, has_chinese)
     close = [g for g in finals if (margin(g) or 99) <= 5]
     blowouts = [g for g in finals if (margin(g) or 0) >= 20]
     top = scorers[0] if scorers else None
@@ -1025,6 +1153,9 @@ def template_narrative(report_date, data):
             summary_bits.append("杨瀚森复出临近")
         else:
             summary_bits.append("杨瀚森本场有出场")
+    elif chinese_players:
+        summary_bits.append("、".join(i["player"] for i in chinese_players[:2])
+                            + "有海外动态")
     summary = "，".join(summary_bits) + "。" + stale_note
 
     # 01 今日赛果（无比赛日改为资讯导语，不冒充赛果）
@@ -1120,16 +1251,21 @@ def template_narrative(report_date, data):
     else:
         sec3_head = "交易市场暂时安静，联盟资讯从简"
 
-    # 04 中国球员追踪（无消息整块省略，sec4 为 None，编号由版式自适应）
-    if yang_has_news:
-        if "未出场" in yang or "未进入" in yang:
+    # 04 中国球员追踪：杨瀚森 + WNBA/NCAA/G League 等海外中国球员，
+    # 任一有当日资讯即出现；全无消息整块省略（编号由版式自适应）。
+    # 只写中国球员本身，绝不放全联盟伤病名单。
+    if has_chinese:
+        if yang_has_news and ("未出场" in yang or "未进入" in yang):
             sec4_head = "杨瀚森本场未出场"
-        elif "复出临近" in yang:
+        elif yang_has_news and "复出临近" in yang:
             sec4_head = "杨瀚森复出临近"
-        else:
+        elif yang_has_news:
             sec4_head = "杨瀚森本场出场数据"
-        sec4_paras = [yang]
-        por = standing_phrase(standings, BLAZERS_ABBR)
+        else:
+            sec4_head = "中国球员海外动态"
+        sec4_paras = [yang] if yang_has_news else []
+        sec4_paras += [i["summary_cn"] for i in chinese_players]
+        por = standing_phrase(standings, BLAZERS_ABBR) if yang_has_news else ""
         if por:
             if "伤病名单" in yang or "扭伤" in yang or "缺阵" in yang:
                 sec4_paras.append(f"开拓者目前{por}。杨瀚森先把伤养好，复出时间以球队"
@@ -1233,9 +1369,16 @@ def llm_narrative(report_date, data, fallback):
                      for inj in (data["injuries"] or [])],
         "yang_hansen": data["yang"]["text"],
         "yang_has_news": data["yang"]["has_news"],
+        "chinese_players": [{"player": i["player"], "league": i["league"],
+                             "source": i["source"],
+                             "headline_en": i["headline"],
+                             "description_en": i["description"],
+                             "summary_cn": i["summary_cn"]}
+                            for i in (data.get("chinese_players") or [])],
+        "chinese_has_news": chinese_has_news(data),
         "games_count": len(data["finals"]),
         "filler_budget": filler_budget(len(data["finals"]),
-                                       data["yang"]["has_news"]),
+                                       chinese_has_news(data)),
         "star_news": [{"label": s["label"], "headline_en": s["headline"],
                        "description_en": s["description"]}
                       for s in ((data.get("star_news") or {}).get("star") or [])],
@@ -1254,14 +1397,14 @@ def llm_narrative(report_date, data, fallback):
         "球员归属与胜负：每场胜负以比分高低为准（away_score/home_score），"
         "不得把胜队写成负队、不得把客队写成主场；球员属于哪支球队、得"
         "了多少分以 finals/top_scorers 数据为准，不得张冠李戴、不得把别"
-        "场的球员写进本场；sec4 只写 yang_hansen 的内容，不要把伤病名单"
+        "场的球员写进本场；sec4 只写 yang_hansen 与 chinese_players 的内容，不要把伤病名单"
         "塞进 sec4。"
         "比分、数据、伤病、交易细节；交易消息必须保留给定的官宣/传闻标注，"
         "英文新闻要翻译转述成中文，不要贴英文标题。球员、球队一律用中文"
         "常用译名（如 Tyrese Maxey 写马克西、Joel Embiid 写恩比德、"
         "Jamal Murray 写贾马尔·穆雷、Giannis Antetokounmpo 写字母哥），"
         "不确定的用音译，不要保留英文原名；一句话总结、板块标题、正文"
-        "全部用中文，JSON 里不要出现英文人名。内容规则：①yang_has_news 为 false 时，当天没有中国球员/杨瀚森消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提杨瀚森；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写杨瀚森本人（他的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病。文风像体育报纸：密排、叙述段落、每板块先一句话"
+        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时）和 chinese_players 里的海外中国球员（WNBA/NCAA/G League 等，英文新闻翻译转述），只写给定资讯、不要编造；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病。文风像体育报纸：密排、叙述段落、每板块先一句话"
         "小标题再正文。只返回 JSON，不要解释，字段如下："
         "summary（一句话总结）, sec1_headline, sec1_intro（一段）, "
         "game_notes（与 finals 等长的字符串数组，每场1-2句点评）, "
@@ -1299,18 +1442,20 @@ def llm_narrative(report_date, data, fallback):
     # game_notes 始终用模板版：2026-12-19 实测 LLM 多次把胜负/主客写反，
     # 单场点评是纯数据叙述，模板版准确且不输文采，不冒这个险。
     # sec4 校验：有杨瀚森消息时正文必须提到他，否则（LLM 塞了伤病名单等）回退模板
-    if data["yang"]["has_news"]:
+    if chinese_has_news(data):
         sec4_text = "".join(out.get("sec4_paras") or [])
-        if "杨瀚森" not in sec4_text:
-            log("警告：LLM 的 sec4 未提杨瀚森，回退模板 sec4。")
+        tracked = ["杨瀚森"] + [i["player"] for i in (data.get("chinese_players") or [])]
+        if not any(name in sec4_text for name in tracked):
+            log("警告：LLM 的 sec4 未提任何中国球员，回退模板 sec4。")
             out["sec4_headline"] = fallback["sec4_headline"]
             out["sec4_paras"] = fallback["sec4_paras"]
     # sec4 伤病名单校验：正文出现 2 名以上其他球员（塞了全联盟伤病
     # 名单的典型特征）则回退模板 sec4；杨瀚森本人伤情不受影响。
-    if data["yang"]["has_news"] and out.get("sec4_paras"):
+    if chinese_has_news(data) and out.get("sec4_paras"):
         sec4_text = "".join(out["sec4_paras"])
+        tracked = {"杨瀚森"} | {cn for cn, _, _ in CHINESE_PLAYERS}
         others = [cn for cn in set(PLAYER_CN.values())
-                  if cn != "杨瀚森" and len(cn) >= 2 and cn in sec4_text]
+                  if cn not in tracked and len(cn) >= 2 and cn in sec4_text]
         if len(others) >= 2:
             log(f"警告：LLM sec4 疑似塞入伤病名单（提到{others[:5]}），回退模板 sec4。")
             out["sec4_headline"] = fallback["sec4_headline"]
@@ -1327,7 +1472,7 @@ def llm_narrative(report_date, data, fallback):
             log(f"警告：LLM sec2 出现榜单外球员得分 {bad}，回退模板 sec2。")
             out["sec2_headline"] = fallback["sec2_headline"]
             out["sec2_paras"] = fallback["sec2_paras"]
-    if not data["yang"]["has_news"]:
+    if not chinese_has_news(data):
         # 无消息整块省略，不信任模型自觉，强制清空
         out["sec4_headline"], out["sec4_paras"] = None, None
     if isinstance(out.get("sec3_items"), list):
@@ -1746,6 +1891,7 @@ def collect_data(report_date):
     finals, upcoming = result["finals"], result["upcoming"]
     scorers = top_scorers(finals)
     yang = fetch_yang_hansen(finals, upcoming, report_date)
+    chinese_players = fetch_chinese_players(result["game_day"])
     injuries = major_injuries(fetch_injuries())
     trades = fetch_trades()
     star_news = fetch_star_news()
@@ -1755,6 +1901,7 @@ def collect_data(report_date):
         **result, "scorers": scorers, "yang": yang,
         "injuries": injuries, "trades": trades, "standings": standings,
         "star_news": star_news, "topic_rss": topic_rss,
+        "chinese_players": chinese_players,
     }
     log(f"数据采集完成：赛果 {len(finals)} 场（美东{result['game_day']}，"
         f"回退 {result['stale_days']} 天，未结束 {result['pending']} 场），"
@@ -1762,7 +1909,7 @@ def collect_data(report_date):
         f"交易 {len(trades) if trades else 0} 条，"
         f"球星资讯 {len(star_news['star']) if star_news else 0} 条，"
         f"话题 {len(star_news['topic']) if star_news else 0}+RSS{len(topic_rss)} 条，"
-        f"杨瀚森有消息={yang['has_news']}，"
+        f"杨瀚森有消息={yang['has_news']}，海外中国球员资讯 {len(chinese_players)} 条，"
         f"预告 {len(upcoming)} 场（美东{result['upcoming_day']}）")
     return data
 
