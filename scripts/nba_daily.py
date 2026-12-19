@@ -16,9 +16,14 @@
    LLM_API_KEY / LLM_BASE_URL / LLM_MODEL，则调用 OpenAI 兼容接口生成
    叙述文字（只喂结构化数据、要求不编造），失败自动回退模板并记录日志。
 3. Playwright 手机宽度视口渲染整页长图 PNG（密排杂志版式）。
-4. 按日期归档到仓库 nba/ 目录：nba-YYYY-MM-DD.html / .png（workflow 负责 commit）。
-5. PushPlus 推送（必备）：html 模板，微信里直接显示日报长图
-   （图片走 jsdelivr 链接，发送前探活 CDN，html 发送失败回退文本模板
+4. 按日期归档到仓库 nba/ 目录：nba-YYYY-MM-DD.html / .png 全图 +
+   nba-YYYY-MM-DD-push.png 推送压缩图（720px 量化，<800KB；文件名
+   匹配 workflow 现有 nba-*.png 归档规则，无需改 workflow）。
+5. PushPlus 推送（必备）：html 模板，微信里直接显示压缩长图，点图/
+   按钮打开全尺寸 PNG（jsdelivr 对 .html 返回 text/plain 会显示源码，
+   故推送链接不再指向 HTML；HTML 仍归档，开启 GitHub Pages 后可用
+   Pages 链接打开，见 README）。图片走 jsdelivr 链接，发送前探活 CDN，
+   html 发送失败回退文本模板
    重发一次，两次都失败才标红）；邮件为可选渠道，配置了 SMTP
    Secrets 才发（正文完整战报 + 链接，附件 HTML+PNG），没配置就
    跳过、不算失败。
@@ -1207,6 +1212,11 @@ def llm_narrative(report_date, data, fallback):
     }
     prompt = (
         "你是 NBA 中文战报编辑。只能使用下面 JSON 里的数据写叙述，禁止编造"
+        "球员归属与胜负：每场胜负以比分高低为准（away_score/home_score），"
+        "不得把胜队写成负队、不得把客队写成主场；球员属于哪支球队、得"
+        "了多少分以 finals/top_scorers 数据为准，不得张冠李戴、不得把别"
+        "场的球员写进本场；sec4 只写 yang_hansen 的内容，不要把伤病名单"
+        "塞进 sec4。"
         "比分、数据、伤病、交易细节；交易消息必须保留给定的官宣/传闻标注，"
         "英文新闻要翻译转述成中文，不要贴英文标题。球员、球队一律用中文"
         "常用译名（如 Tyrese Maxey 写马克西、Joel Embiid 写恩比德、"
@@ -1247,10 +1257,27 @@ def llm_narrative(report_date, data, fallback):
         val = parsed.get(key)
         if isinstance(val, list) and val and all(isinstance(x, str) and x.strip() for x in val):
             out[key] = [x.strip() for x in val]
-    notes = parsed.get("game_notes")
-    if (isinstance(notes, list) and len(notes) == len(data["finals"])
-            and all(isinstance(x, str) and x.strip() for x in notes)):
-        out["game_notes"] = [x.strip() for x in notes]
+    # game_notes 始终用模板版：2026-12-19 实测 LLM 多次把胜负/主客写反，
+    # 单场点评是纯数据叙述，模板版准确且不输文采，不冒这个险。
+    # sec4 校验：有杨瀚森消息时正文必须提到他，否则（LLM 塞了伤病名单等）回退模板
+    if data["yang"]["has_news"]:
+        sec4_text = "".join(out.get("sec4_paras") or [])
+        if "杨瀚森" not in sec4_text:
+            log("警告：LLM 的 sec4 未提杨瀚森，回退模板 sec4。")
+            out["sec4_headline"] = fallback["sec4_headline"]
+            out["sec4_paras"] = fallback["sec4_paras"]
+    # sec2 校验：提到的得分数字须能在 top_scorers 里找到对应球员，
+    # 出现数据里没有的「XX分」且球员名不在榜单时整段回退模板
+    if data["scorers"]:
+        scorer_names = {sc["name"] for sc in data["scorers"]}
+        sec2_text = "".join(out.get("sec2_paras") or [])
+        claimed = set(re.findall(r"([\u4e00-\u9fffA-Za-z·]{2,12}?)(?:砍下|得到|贡献|拿下)(\d+)分", sec2_text))
+        bad = [(n, pts) for n, pts in claimed
+               if not any(n.endswith(sn) or sn.endswith(n) for sn in scorer_names)]
+        if bad:
+            log(f"警告：LLM sec2 出现榜单外球员得分 {bad}，回退模板 sec2。")
+            out["sec2_headline"] = fallback["sec2_headline"]
+            out["sec2_paras"] = fallback["sec2_paras"]
     if not data["yang"]["has_news"]:
         # 无消息整块省略，不信任模型自觉，强制清空
         out["sec4_headline"], out["sec4_paras"] = None, None
@@ -1701,6 +1728,27 @@ def render_png(html_path, png_path):
     log(f"长图已生成：{png_path}（{size/1024:.0f} KB）")
 
 
+def make_push_image(png_path, push_path):
+    """推送压缩图：720px 宽 + 128 色量化 PNG，目标 <800KB。
+
+    全图 PNG 1920px 宽、3MB+，微信 PushPlus 页里加载不出来（2026-12-19
+    实测）；960px JPEG 在 12 场比赛日也有 1.1MB。720px 量化 PNG 约
+    680KB 且文字可读，点开再看全图。文件名 nba-YYYY-MM-DD-push.png
+    匹配 workflow 的 git add nba/nba-*.png，无需改 workflow。
+    """
+    from PIL import Image
+
+    im = Image.open(png_path).convert("RGB")
+    w = 720
+    small = im.resize((w, im.height * w // im.width), Image.LANCZOS)
+    small.quantize(colors=128, method=Image.MEDIANCUT).save(
+        push_path, optimize=True)
+    size = push_path.stat().st_size
+    log(f"推送压缩图已生成：{push_path}（{small.width}x{small.height}，"
+        f"{size/1024:.0f} KB）")
+    return push_path
+
+
 # ---------- 发送 ----------
 
 def send_email(report_date, text_body, html_path, png_path):
@@ -1776,25 +1824,27 @@ def _wait_cdn_image(png_link):
     log("警告：长图 CDN 暂未探活成功，仍发送推送（点开时可能需稍等同步）")
 
 
-def send_pushplus(report_date, summary, link, png_link):
+def send_pushplus(report_date, summary, png_link, push_link):
     token = os.environ.get("PUSHPLUS_TOKEN", "").strip()
     if not token:
         raise RuntimeError("PushPlus 未发送：缺少 Secret PUSHPLUS_TOKEN")
     title = f"NBA日报 {report_date:%Y-%m-%d}"
-    _wait_cdn_image(png_link)
+    _wait_cdn_image(push_link)
     # html 模板：微信推送里直接显示长图。图片文件名带日期、每天不重名，
     # 再带确定性的日期参数 ?v=YYYYMMDD 防 CDN 旧缓存（同日补跑覆盖时
     # 链接保持稳定，不用随机数）。
-    img_src = f"{png_link}?v={report_date:%Y%m%d}"
+    img_src = f"{push_link}?v={report_date:%Y%m%d}"
     html_content = (
         f"<p>{html_lib.escape(summary)}</p>"
-        f'<p><a href="{link}"><img src="{img_src}" style="width:100%" '
-        f'alt="NBA日报长图（点图打开完整战报）"></a></p>'
+        # 点图/按钮打开全尺寸 PNG 长图（微信内可放大）。不要链 .html：
+        # jsdelivr 对 html 返回 text/plain，点开是源码（2026-12-19 实测）。
+        f'<p><a href="{png_link}"><img src="{img_src}" style="width:100%" '
+        f'alt="NBA日报长图（点图看大图）"></a></p>'
         f'<p style="text-align:center">'
-        f'<a href="{link}" style="display:inline-block;padding:10px 28px;'
+        f'<a href="{png_link}" style="display:inline-block;padding:10px 28px;'
         f'background:#1D428A;color:#ffffff;text-decoration:none;'
-        f'border-radius:6px;font-size:16px">打开完整战报</a></p>'
-        f'<p>完整战报链接：<a href="{link}">{link}</a></p>'
+        f'border-radius:6px;font-size:16px">打开完整战报大图</a></p>'
+        f'<p>大图链接：<a href="{png_link}">{png_link}</a></p>'
     )
     try:
         result = _pushplus_post(token, title, html_content, "html")
@@ -1803,7 +1853,7 @@ def send_pushplus(report_date, summary, link, png_link):
     except Exception as e:  # noqa: BLE001
         log(f"警告：PushPlus html 模板发送失败（{e}），回退文本模板重发一次")
     # 回退文本模板，保证推送到达；回退也失败则抛错标红，不假成功
-    result = _pushplus_post(token, title, f"{summary}\n\n完整战报：{link}", "txt")
+    result = _pushplus_post(token, title, f"{summary}\n\n完整战报大图：{png_link}", "txt")
     log(f"PushPlus 已推送（文本模板回退成功，code=200，流水号 {result.get('data')}）")
 
 
@@ -1825,8 +1875,10 @@ def main():
     out_dir = Path(args.out_dir)
     html_path = out_dir / f"nba-{report_date:%Y-%m-%d}.html"
     png_path = out_dir / f"nba-{report_date:%Y-%m-%d}.png"
+    push_path = out_dir / f"nba-{report_date:%Y-%m-%d}-push.png"
     link = f"https://cdn.jsdelivr.net/gh/{REPO}@{BRANCH}/nba/{html_path.name}"
     png_link = f"https://cdn.jsdelivr.net/gh/{REPO}@{BRANCH}/nba/{png_path.name}"
+    push_link = f"https://cdn.jsdelivr.net/gh/{REPO}@{BRANCH}/nba/{push_path.name}"
     text_path = out_dir / f".nba-{report_date:%Y-%m-%d}.txt"  # 正文缓存（不提交）
 
     if not args.send_only:
@@ -1837,12 +1889,13 @@ def main():
         html_path.write_text(build_html(report_date, data, nar), encoding="utf-8")
         log(f"HTML 已生成：{html_path}")
         render_png(html_path, png_path)
-        text = build_text(report_date, data, nar, link)
+        make_push_image(png_path, push_path)
+        text = build_text(report_date, data, nar, png_link)
         text_path.write_text(
             json.dumps({"summary": nar["summary"], "text": text}, ensure_ascii=False),
             encoding="utf-8",
         )
-        log(f"稳定链接：{link}")
+        log(f"大图链接：{png_link}（HTML 归档：{link}，jsdelivr 打开为源码，勿推送）")
         if args.generate_only:
             log("仅生成模式，跳过发送。")
             return 0
@@ -1856,12 +1909,12 @@ def main():
         summary, text = cached["summary"], cached["text"]
     else:
         summary = f"NBA 每日战报 {report_date:%Y-%m-%d} 已生成。"
-        text = f"{summary}\n\n完整战报：{link}"
+        text = f"{summary}\n\n完整战报大图：{png_link}"
 
     errors = []
     for name, fn in [
         ("邮件", lambda: send_email(report_date, text, html_path, png_path)),
-        ("PushPlus", lambda: send_pushplus(report_date, summary, link, png_link)),
+        ("PushPlus", lambda: send_pushplus(report_date, summary, png_link, push_link)),
     ]:
         try:
             fn()
