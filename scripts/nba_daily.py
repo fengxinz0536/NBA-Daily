@@ -10,11 +10,12 @@
    内容规则：当天无中国球员/杨瀚森消息时整块省略该板块（编号自适应，
    不写「今日无消息」凑数）；比赛少或无比赛（季后赛间隙/休赛期）时
    用球星资讯（代言、中国行等）与球迷话题填补，整体篇幅保持不变。
-   国内大V言论无法在 Actions 稳定抓取（微博/X 需登录反爬），话题条
-   为 ESPN 话题报道的编辑转述（标明来源、不冒充原话），或可选
-   NEWS_RSS_URLS 公开 RSS 订阅。05 板块能抓到真实大V/球迷引语
-   （RSS 中文引语+署名、ESPN 话题报道英文引述，近 48 小时）就用
-   引号体+署名，抓不到维持编辑一句话，绝不编造引语。内容质量规则
+   话题条为 ESPN 话题报道的编辑转述（标明来源、不冒充原话），或可选
+   NEWS_RSS_URLS 公开 RSS 订阅。05 板块真实引语来源（近 48 小时）：
+   虎扑湿乎乎的话题高亮回复（直抓公开页）、微博 NBA 大V评论（微博
+   直抓被访客系统拦截，经 RSSHub 公共实例多路轮换，RSSHUB_BASES
+   可换自建实例）、RSS 中文引语、ESPN 英文引述；抓到就用引号体+
+   署名，抓不到维持编辑一句话，绝不编造引语。内容质量规则
    （对比 loomy 版后定）：板块小标题编辑化（通用词标题代码回退）、
    02 用得分/篮板/助攻全面数据写 3-4 人叙事（三双代码识别）、
    03 条目「小标题：内容（来源：X）」结构且过滤赛后战报、06 预告
@@ -1205,10 +1206,208 @@ def extract_quote(text, source):
     return None
 
 
-def fetch_real_quotes(topic_rss, star_news, hours=48):
-    """近 hours 小时真实引语候选：RSS 大V/媒体 + ESPN 话题报道引述。"""
+# ---------- 虎扑 / 微博大V 真实评论（2026-12-19 用户要求扩展） ----------
+# 实测结论（2026-12-19 本地无登录抓取）：
+# - 微博直抓不可行：搜索页/移动 API 被访客系统（Sina Visitor System）
+#   拦截，weibo.com/ajax 返回 403；不绕登录/验证码。
+# - RSSHub 公共实例：rsshub.app 被 Cloudflare 403、rssforever 503/
+#   超时、pseudoyu 连接失败；rsshub.woodland.cafe 实测可用，微博
+#   /weibo/user/:uid 与虎扑路由均返回真实 RSS。公共实例随时可能失效，
+#   故多实例轮换、短超时、失败静默回退；可用环境变量 RSSHUB_BASES
+#   （逗号分隔）换成自建实例，稳定性最好。
+# - 虎扑直抓可行：bbs.hupu.com/vote（湿乎乎的话题）与帖子页均为
+#   服务端渲染公开页，无登录可抓列表与「这些回帖亮了」高亮回复。
+# 只抓公开内容、低频（每天一次、每源个位数请求）、正常 UA。
+_HUPU_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
+            "Accept-Language": "zh-CN,zh;q=0.9"}
+# 微博 NBA 大V名单（UID 2026-12-19 经 RSSHub 关键词流逐一核实为本人
+# 账号；「苏群球评札记」等剪辑/粉丝号未收录，避免张冠李戴）
+WEIBO_DAV = [
+    ("段冉", "6061301960"), ("殳海", "1641501402"),
+    ("孔祥宇", "2459367145"), ("管维佳", "2764429123"),
+    ("麦穗丰", "2160563472"), ("球圈赵探长", "6814464850"),
+    ("说球的王子星", "1197196873"),
+]
+_RSSHUB_DEFAULT_BASES = ["https://rsshub.woodland.cafe",
+                         "https://rsshub.app",
+                         "https://rsshub.rssforever.com"]
+_QUOTE_BAD_WORDS = ["傻逼", "煞笔", "妈的", "尼玛", "卧槽", "挖槽",
+                    "http", "www.", "加微信", "私聊", "代购", "博彩"]
+
+
+def _quote_clean(text):
+    text = html_lib.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+    text = re.sub(r"#([^#]{1,30})#", r"\1", text)          # 去话题井号
+    text = re.sub(r"\[[^\]]{1,8}\]", "", text)              # 去表情包标记
+    text = re.sub(r"(的微博视频|视频无法显示[^。]*|请前往[^。]*)", "", text)
+    return re.sub(r"\s+", " ", text).strip(" 。")
+
+
+def _quote_ok(text, min_len=10, max_len=110):
+    return (min_len <= len(text) <= max_len
+            and not any(w in text for w in _QUOTE_BAD_WORDS))
+
+
+def _relevance_keywords(finals, scorers):
+    kws = {"杨瀚森", "NBA"}
+    for g in finals or []:
+        for side in ("away", "home"):
+            if (g.get(side) or {}).get("cn"):
+                kws.add(g[side]["cn"])
+    for s in scorers or []:
+        if s.get("name"):
+            kws.add(s["name"])
+    return kws
+
+
+def fetch_hupu_quotes(finals, scorers, hours=48, max_threads=4):
+    """虎扑湿乎乎的话题：与当日比赛相关的热帖里抓高亮回复作引语。"""
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    kws = _relevance_keywords(finals, scorers)
+    try:
+        resp = requests.get("https://bbs.hupu.com/vote", headers=_HUPU_UA,
+                            timeout=20)
+        resp.raise_for_status()
+        list_html = resp.text
+    except Exception as e:  # noqa: BLE001
+        log(f"虎扑列表抓取失败，本期跳过虎扑引语: {e}")
+        return []
+    threads = []
+    for item in re.findall(r'<li class="bbs-sl-web-post-body">(.*?)</li>',
+                           list_html, re.S):
+        href = re.search(r'href="/(\d+)\.html"', item)
+        title_m = re.search(r'class="p-title"[^>]*>(.*?)</a>', item, re.S)
+        datum_m = re.search(r'post-datum">\s*(\d+)\s*/', item)
+        if not href or not title_m:
+            continue
+        title = _quote_clean(title_m.group(1))
+        replies = int(datum_m.group(1)) if datum_m else 0
+        hits = sum(1 for k in kws if k != "NBA" and k in title)
+        score = hits * 100 + min(replies, 500) / 10
+        if title.startswith("[赛后]"):
+            score += 30
+        if hits and replies >= 10:
+            threads.append((score, href.group(1), title))
+    threads.sort(reverse=True)
     quotes = []
+    for _score, tid, title in threads[:max_threads]:
+        url = f"https://bbs.hupu.com/{tid}.html"
+        try:
+            resp = requests.get(url, headers=_HUPU_UA, timeout=20)
+            resp.raise_for_status()
+            page = resp.text
+        except Exception as e:  # noqa: BLE001
+            log(f"虎扑帖子 {tid} 抓取失败，跳过: {e}")
+            continue
+        # 只取「这些回帖亮了」高亮区，没有则整页回帖区兜底
+        seg = page
+        start = page.find("这些回帖亮了")
+        if start >= 0:
+            end = page.find("全部回帖", start)
+            seg = page[start:end if end > start else start + 200000]
+        for m in re.finditer(
+                r'post-reply-list-user-info-top-name"[^>]*>([^<]+)</a>'
+                r'<span class="post-reply-list-user-info-top-time">'
+                r'(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})</span>'
+                r'.*?thread-content-detail"><p>(.*?)</p>'
+                r'.*?亮了\(<!-- -->(\d+)<!-- -->\)', seg, re.S):
+            author, when_s, content, lights = m.groups()
+            try:
+                when = datetime.strptime(
+                    when_s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=BEIJING)
+            except ValueError:
+                continue
+            text = _quote_clean(content)
+            if (when < cutoff or int(lights) < 15
+                    or not _quote_ok(text, min_len=8, max_len=90)):
+                continue
+            quotes.append({"quote": text, "author": author.strip(),
+                           "source": "虎扑湿乎乎的话题", "lang": "zh",
+                           "when": when, "link": url,
+                           "lights": int(lights), "thread": title})
+    quotes.sort(key=lambda q: -q["lights"])
+    log(f"虎扑引语候选：{len(quotes)} 条"
+        f"{[(q['author'], q['lights']) for q in quotes[:3]] if quotes else ''}")
+    return quotes[:3]
+
+
+def fetch_weibo_quotes(finals, scorers, hours=48):
+    """微博 NBA 大V评论：经 RSSHub 公共实例 /weibo/user/:uid 抓取。
+
+    微博直抓被访客系统拦截（实测），不绕登录；公共实例多路轮换，
+    全部失败静默返回 []。RSSHUB_BASES 可覆盖为自建实例（最稳）。
+    """
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    kws = _relevance_keywords(finals, scorers)
+    bases = [b.strip().rstrip("/") for b in
+             os.environ.get("RSSHUB_BASES", "").split(",") if b.strip()] \
+        or _RSSHUB_DEFAULT_BASES
+    quotes = []
+    for name, uid in WEIBO_DAV:
+        root = None
+        for base in bases:
+            try:
+                resp = requests.get(f"{base}/weibo/user/{uid}",
+                                    headers=_HUPU_UA, timeout=15)
+                if resp.status_code != 200 or b"<rss" not in resp.content[:300]:
+                    continue
+                root = ET.fromstring(resp.content)
+                break
+            except Exception:  # noqa: BLE001
+                continue
+        if root is None:
+            log(f"微博大V {name} 经 RSSHub 抓取失败，本期跳过")
+            continue
+        for item in root.iter("item"):
+            desc = item.findtext("description") or ""
+            if "转发 @" in desc or "转发@" in desc:
+                continue  # 只引本人原话，不引转发
+            try:
+                when = parsedate_to_datetime(item.findtext("pubDate") or "")
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError):
+                continue
+            if when < cutoff:
+                continue
+            text = _quote_clean(desc)
+            hits = sum(1 for k in kws if k in text)
+            if not hits or not _quote_ok(text):
+                continue
+            quotes.append({"quote": text, "author": name,
+                           "source": "新浪微博", "lang": "zh",
+                           "when": when, "link": item.findtext("link") or "",
+                           "_hits": hits})
+    quotes.sort(key=lambda q: (-q["_hits"], -q["when"].timestamp()))
+    for q in quotes:
+        q.pop("_hits", None)
+    log(f"微博大V引语候选：{len(quotes)} 条"
+        f"{[q['author'] for q in quotes[:3]] if quotes else ''}")
+    return quotes[:3]
+
+
+def fetch_real_quotes(topic_rss, star_news, finals=None, scorers=None,
+                      hours=48):
+    """近 hours 小时真实引语候选：虎扑高亮回复 + 微博大V + RSS + ESPN。
+
+    中文真实评论优先（虎扑/微博），抓不到维持编辑一句话，绝不编造。
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    hupu_q, weibo_q = [], []
+    try:
+        hupu_q = fetch_hupu_quotes(finals, scorers, hours=hours)
+    except Exception as e:  # noqa: BLE001
+        log(f"虎扑引语抓取异常，跳过: {e}")
+    try:
+        weibo_q = fetch_weibo_quotes(finals, scorers, hours=hours)
+    except Exception as e:  # noqa: BLE001
+        log(f"微博引语抓取异常，跳过: {e}")
+    # 微博大V与虎扑高亮混合入选，避免单一来源占满候选池
+    quotes = weibo_q[:2] + hupu_q[:2] + weibo_q[2:] + hupu_q[2:]
     for item in topic_rss or []:
         if item.get("when") and item["when"] < cutoff:
             continue
@@ -1226,9 +1425,15 @@ def fetch_real_quotes(topic_rss, star_news, hours=48):
             if q:
                 q["when"] = item.get("when")
                 quotes.append(q)
-    log(f"真实引语候选：{len(quotes)} 条"
-        f"{[q['author'] for q in quotes] if quotes else '（无，05 板块用编辑一句话）'}")
-    return quotes[:3]
+    seen, deduped = set(), []
+    for q in quotes:
+        key = (q["author"], q["quote"][:40])
+        if key not in seen:
+            seen.add(key)
+            deduped.append(q)
+    log(f"真实引语候选：{len(deduped)} 条"
+        f"{[q['author'] for q in deduped] if deduped else '（无，05 板块用编辑一句话）'}")
+    return deduped[:3]
 
 
 def filler_budget(n_games, yang_has_news):
@@ -2394,7 +2599,7 @@ def collect_data(report_date):
     trades = fetch_trades()
     star_news = fetch_star_news()
     topic_rss = fetch_topic_rss()
-    quotes = fetch_real_quotes(topic_rss, star_news)
+    quotes = fetch_real_quotes(topic_rss, star_news, finals, scorers)
     standings = fetch_standings()
     data = {
         **result, "scorers": scorers, "yang": yang,
