@@ -110,6 +110,115 @@ TEAM_NICK_CN = {
     "Pelicans": "鹈鹕", "Magic": "魔术",
 }
 
+# 球员英文名 -> 中文常用译名（模板叙述用；映射不到保留英文原名）
+PLAYER_CN = {
+    "LeBron James": "詹姆斯", "Anthony Davis": "戴维斯",
+    "Luka Doncic": "东契奇", "Kyrie Irving": "欧文",
+    "Klay Thompson": "汤普森", "Cooper Flagg": "弗拉格",
+    "Austin Reaves": "里夫斯", "Rui Hachimura": "八村塁",
+    "Deandre Ayton": "艾顿", "Stephen Curry": "库里",
+    "Jimmy Butler": "巴特勒", "Draymond Green": "格林",
+    "Andrew Wiggins": "维金斯", "Brandin Podziemski": "波杰姆斯基",
+    "Jonathan Kuminga": "库明加", "Moses Moody": "穆迪",
+    "Kevin Durant": "杜兰特", "Devin Booker": "布克",
+    "Bradley Beal": "比尔", "Jalen Green": "杰伦·格林",
+    "Dillon Brooks": "狄龙·布鲁克斯", "Nikola Jokic": "约基奇",
+    "Jamal Murray": "贾马尔·穆雷", "Aaron Gordon": "阿隆·戈登",
+    "Michael Porter Jr.": "小迈克尔·波特", "Russell Westbrook": "威斯布鲁克",
+    "Christian Braun": "布劳恩", "Cameron Johnson": "卡梅伦·约翰逊",
+    "Shai Gilgeous-Alexander": "亚历山大", "Jalen Williams": "杰伦·威廉姆斯",
+    "Chet Holmgren": "霍姆格伦", "Isaiah Hartenstein": "哈尔滕施泰因",
+    "Anthony Edwards": "爱德华兹", "Julius Randle": "兰德尔",
+    "Rudy Gobert": "戈贝尔", "Jaden McDaniels": "麦克丹尼尔斯",
+    "Naz Reid": "里德", "Victor Wembanyama": "文班亚马",
+    "De'Aaron Fox": "福克斯", "Stephon Castle": "卡斯尔",
+    "Devin Vassell": "瓦塞尔", "Jayson Tatum": "塔图姆",
+    "Jaylen Brown": "杰伦·布朗", "Derrick White": "怀特",
+    "Jrue Holiday": "霍勒迪", "Payton Pritchard": "普理查德",
+    "Anfernee Simons": "西蒙斯", "Giannis Antetokounmpo": "字母哥",
+    "Damian Lillard": "利拉德", "Kyle Kuzma": "库兹马",
+    "Joel Embiid": "恩比德", "Tyrese Maxey": "马克西",
+    "Paul George": "乔治", "Jared McCain": "麦凯恩",
+    "Jalen Brunson": "布伦森", "Karl-Anthony Towns": "唐斯",
+    "Mikal Bridges": "布里奇斯", "OG Anunoby": "阿奴诺比",
+    "Josh Hart": "哈特", "Donovan Mitchell": "米切尔",
+    "Darius Garland": "加兰", "Evan Mobley": "莫布利",
+    "Jarrett Allen": "阿伦", "Tyrese Haliburton": "哈利伯顿",
+    "Pascal Siakam": "西亚卡姆", "Aaron Nesmith": "内史密斯",
+    "Bennedict Mathurin": "马瑟林", "Bam Adebayo": "阿德巴约",
+    "Tyler Herro": "希罗", "Norman Powell": "鲍威尔",
+    "Terry Rozier": "罗齐尔", "Trae Young": "特雷·杨",
+    "Jalen Johnson": "杰伦·约翰逊", "Kristaps Porzingis": "波尔津吉斯",
+    "Nickeil Alexander-Walker": "沃克", "Dyson Daniels": "戴森·丹尼尔斯",
+    "Onyeka Okongwu": "奥孔古", "Zaccharie Risacher": "里萨谢",
+    "Paolo Banchero": "班凯罗", "Franz Wagner": "弗朗茨·瓦格纳",
+    "Desmond Bane": "贝恩", "Jalen Suggs": "萨格斯",
+    "Cade Cunningham": "坎宁安", "Jaden Ivey": "艾维",
+    "Tobias Harris": "哈里斯", "Scottie Barnes": "巴恩斯",
+    "Brandon Ingram": "英格拉姆", "RJ Barrett": "巴雷特",
+    "Immanuel Quickley": "奎克利", "LaMelo Ball": "拉梅洛·鲍尔",
+    "Brandon Miller": "布兰登·米勒", "Miles Bridges": "迈尔斯·布里奇斯",
+    "Zion Williamson": "锡安", "Jordan Poole": "普尔",
+    "Trey Murphy III": "特雷·墨菲", "CJ McCollum": "麦科勒姆",
+    "Ja Morant": "莫兰特", "Jaren Jackson Jr.": "小贾伦·杰克逊",
+    "Santi Aldama": "阿尔达马", "Alperen Sengun": "申京",
+    "Amen Thompson": "阿门·汤普森", "Fred VanVleet": "范弗里特",
+    "Kawhi Leonard": "莱昂纳德", "James Harden": "哈登",
+    "Ivica Zubac": "祖巴茨", "Domantas Sabonis": "萨博尼斯",
+    "Zach LaVine": "拉文", "DeMar DeRozan": "德罗赞",
+    "Keegan Murray": "基根·穆雷", "Lauri Markkanen": "马尔卡宁",
+    "Keyonte George": "基昂特·乔治", "Walker Kessler": "凯斯勒",
+    "Deni Avdija": "阿夫迪亚", "Shaedon Sharpe": "夏普",
+    "Scoot Henderson": "亨德森", "Yang Hansen": "杨瀚森",
+    "Josh Giddey": "吉迪", "Nikola Vucevic": "武切维奇",
+    "Coby White": "科比·怀特", "Alex Sarr": "萨尔",
+    "Bilal Coulibaly": "库利巴利", "Khris Middleton": "米德尔顿",
+    "Cam Thomas": "卡梅伦·托马斯", "Nic Claxton": "克拉克斯顿",
+    "Kyle Anderson": "李凯尔", "Gary Payton II": "佩顿二世",
+    "Tim Hardaway Jr.": "小蒂姆·哈达威", "Collin Sexton": "塞克斯顿",
+    "Dejounte Murray": "德章泰·穆雷", "Zion Williamson": "锡安",
+    "Anthony Simons": "西蒙斯", "Malik Monk": "蒙克",
+    "D'Angelo Russell": "拉塞尔", "Kyle Lowry": "洛瑞",
+    "Chris Paul": "保罗",
+    "Jalen Duren": "杜伦", "Jakob Poeltl": "珀尔特尔",
+    "Luke Kennard": "肯纳德", "Tre Jones": "特雷·琼斯",
+    "Ajay Mitchell": "阿贾伊·米切尔", "Isaiah Jackson": "以赛亚·杰克逊",
+    "Jaylin Williams": "杰林·威廉姆斯", "Ausar Thompson": "奥萨尔·汤普森",
+    "Isaiah Stewart": "斯图尔特", "Duncan Robinson": "邓肯·罗宾逊",
+    "Kelly Oubre Jr.": "乌布雷", "Quentin Grimes": "格莱姆斯",
+    "VJ Edgecombe": "埃奇库姆", "Reed Sheppard": "谢泼德",
+    "Tari Eason": "伊森", "Jabari Smith Jr.": "小贾巴里·史密斯",
+    "Brook Lopez": "布鲁克·洛佩斯", "Clint Capela": "卡佩拉",
+    "Steven Adams": "亚当斯", "Daniel Gafford": "加福德",
+    "PJ Washington": "华盛顿", "Daniel Theis": "泰斯",
+    "Jonas Valanciunas": "瓦兰丘纳斯", "Nikola Vucevic": "武切维奇",
+    "Wendell Carter Jr.": "小温德尔·卡特", "Mark Williams": "马克·威廉姆斯",
+    "Donovan Clingan": "克林根", "Toumani Camara": "卡马拉",
+    "Jerami Grant": "杰拉米·格兰特", "Matisse Thybulle": "塞布尔",
+}
+
+
+def _norm_name(name):
+    """去掉重音符号并统一空白，便于匹配 ESPN 姓名写法差异。"""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", name or "")
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", s).strip()
+
+
+_PLAYER_CN_NORM = {_norm_name(k): v for k, v in PLAYER_CN.items()}
+
+
+def player_cn(name):
+    """球员英文名 -> 中文常用译名；映射不到保留英文原名，不出错。"""
+    if not name:
+        return name or ""
+    hit = _PLAYER_CN_NORM.get(_norm_name(name))
+    if hit:
+        return hit
+    base = re.sub(r"\s+(Jr\.|Sr\.|II|III|IV)$", "", _norm_name(name))
+    return _PLAYER_CN_NORM.get(base, name)
+
 HEADERS = {"User-Agent": "Mozilla/5.0 (NBA-Daily automation)"}
 
 
@@ -159,7 +268,7 @@ def parse_game(event):
                             pts = int(float(val))
                         except (TypeError, ValueError):
                             pts = 0
-                        leaders.append({"name": name, "points": pts})
+                        leaders.append({"name": player_cn(name), "points": pts})
         return {
             "abbr": team.get("abbreviation", ""),
             "cn": team_cn(team.get("abbreviation"), team.get("shortDisplayName", "")),
@@ -393,7 +502,7 @@ def fetch_injuries(hours=72, limit=12):
             items.append({
                 "when": when,
                 "team": team_name,
-                "player": (inj.get("athlete") or {}).get("displayName", ""),
+                "player": player_cn((inj.get("athlete") or {}).get("displayName", "")),
                 "status": INJURY_STATUS_CN.get(inj.get("status", ""), inj.get("status", "")),
                 "reason": reason,
                 "return_date": details.get("returnDate", ""),
@@ -460,13 +569,13 @@ def trade_summary_cn(headline, description, label):
         frm = teams_mentioned(m.group(2))
         to = teams_mentioned(m.group(3))
         if frm and to:
-            return (f"ESPN 披露了 {m.group(1)} 从{frm[0]}交易至{to[0]}的细节，"
+            return (f"ESPN 披露了 {player_cn(m.group(1).strip())} 从{frm[0]}交易至{to[0]}的细节，"
                     f"目前按「{label}」处理，等待球队官方确认。")
     if re.search(r"trade grades|trade tracker", headline, re.IGNORECASE):
         names = re.findall(r":\s*([A-Z][a-zA-Z.'-]+(?: [A-Z][a-zA-Z.'-]+){1,3})", headline)
         names = [n for n in names if not re.search(
             r"\b(Every|deal|deals|season|more)\b", n)]
-        extra = f"，涉及 {names[0].strip()} 等人" if names else ""
+        extra = f"，涉及 {player_cn(names[0].strip())} 等人" if names else ""
         return (f"ESPN 发布本赛季交易评级与汇总{extra}"
                 + (f"，相关球队包括{teams_str}" if teams_str else "")
                 + "；此类汇总为媒体盘点，具体以球队官宣为准。")
@@ -478,7 +587,7 @@ def trade_summary_cn(headline, description, label):
                         r"Timberwolves|Trail Blazers|76ers) re-sign ([A-Z][a-zA-Z .'-]+)",
                         headline)
         team_part = f"{teams[0]}" if teams else "相关球队"
-        person = f" {who.group(1).strip()}" if who else "队内人员"
+        person = f" {player_cn(who.group(1).strip())}" if who else "队内人员"
         return (f"据 ESPN 报道，{team_part}与{person}完成续约/延长合同，"
                 f"目前标注为「{label}」。")
     if re.search(r"\bwaiv", text, re.IGNORECASE):
@@ -807,8 +916,11 @@ def llm_narrative(report_date, data, fallback):
     prompt = (
         "你是 NBA 中文战报编辑。只能使用下面 JSON 里的数据写叙述，禁止编造"
         "比分、数据、伤病、交易细节；交易消息必须保留给定的官宣/传闻标注，"
-        "英文新闻要翻译转述成中文，不要贴英文标题；球员名可用常见中文译名，"
-        "不确定的保留英文原名。文风像体育报纸：密排、叙述段落、每板块先一句话"
+        "英文新闻要翻译转述成中文，不要贴英文标题。球员、球队一律用中文"
+        "常用译名（如 Tyrese Maxey 写马克西、Joel Embiid 写恩比德、"
+        "Jamal Murray 写贾马尔·穆雷、Giannis Antetokounmpo 写字母哥），"
+        "不确定的用音译，不要保留英文原名；一句话总结、板块标题、正文"
+        "全部用中文，JSON 里不要出现英文人名。文风像体育报纸：密排、叙述段落、每板块先一句话"
         "小标题再正文。只返回 JSON，不要解释，字段如下："
         "summary（一句话总结）, sec1_headline, sec1_intro（一段）, "
         "game_notes（与 finals 等长的字符串数组，每场1-2句点评）, "
@@ -1173,7 +1285,7 @@ def build_html(report_date, data, nar):
     parts.append(
         '<div class="footer">'
         "<p>信息来源：ESPN 公开接口（赛果、排名、伤病名单与新闻）；交易消息已标注"
-        "官宣/传闻，传闻未经官方证实；球员姓名未注明中文译名者为英文原名。</p>"
+        "官宣/传闻，传闻未经官方证实；球员姓名为中文常用译名，未收录者保留英文原名。</p>"
         "<p>本简报内容均整理自公开报道，仅供休闲参考，不构成任何投资或决策建议；"
         "如有疏漏或出入，以官方发布为准。</p>"
         f"<p>出品日期：{report_date.year}年{report_date.month}月{report_date.day}日"
