@@ -3,15 +3,22 @@
 每天北京时间 **14:30**，GitHub 自动生成 NBA 战报：抓 ESPN 公开接口的赛果、
 东西部排名和赛程预告，生成 HTML 并用 Playwright 渲染整页长图 PNG，
 归档到本仓库 `nba/` 目录，然后 PushPlus 推送（html 模板，微信里
-直接显示日报长图，附完整战报链接；邮件为可选渠道，配置了才发，
+直接显示压缩长图，点图打开全尺寸大图；邮件为可选渠道，配置了才发，
 不配置自动跳过）。
 
 历史战报查看（稳定链接，jsdelivr CDN）：
 
 ```
-https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD.html
-https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD.png
+https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD.png       全尺寸长图
+https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD-push.png  推送压缩图（720px，<800KB）
+https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD.html      HTML 归档（jsdelivr 对 html 返回 text/plain，浏览器打开是源码，勿直接点）
 ```
+
+想在浏览器里正常打开 HTML 版：开启 GitHub Pages（仓库 Settings → Pages
+→ Build and deployment 选 Deploy from a branch → Branch 选 main / (root)
+→ Save），之后用
+`https://fengxinz0536.github.io/NBA-Daily/nba/nba-YYYY-MM-DD.html` 打开。
+推送不依赖 Pages，不开也不影响微信看图。
 
 ## 第一次使用：填 Secrets（必填的只有 1 个）
 
@@ -23,9 +30,11 @@ https://cdn.jsdelivr.net/gh/fengxinz0536/NBA-Daily@main/nba/nba-YYYY-MM-DD.png
 | `PUSHPLUS_TOKEN` | PushPlus 令牌（pushplus.plus 登录后在「个人中心」复制） | `a1b2c3...` |
 
 PushPlus 是必备推送：没填或推送失败，workflow 会报错标红，绝不假成功。
-推送用 html 模板，正文是一句话总结 + 长图（jsdelivr 图片链接，发送前
-脚本会探活 CDN 是否同步）+ 完整战报链接；html 模板发送失败会自动
-回退文本模板重发一次（只有总结和链接），两次都失败才标红。
+推送用 html 模板，正文是一句话总结 + 压缩长图（720px、<800KB，全图
+3MB+ 在微信里加载不出来，2026-12-19 实测）+「打开完整战报大图」按钮
+（打开全尺寸 PNG，微信内可放大；不链 HTML，jsdelivr 打开是源码）。
+图片走 jsdelivr，发送前脚本会探活 CDN 是否同步；html 模板发送失败会
+自动回退文本模板重发一次（只有总结和大图链接），两次都失败才标红。
 
 ### 可选：发邮件（不填就不发，不影响 PushPlus）
 
