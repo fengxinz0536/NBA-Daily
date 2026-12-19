@@ -873,7 +873,16 @@ STAR_KEYWORDS = re.compile(
     r"brand deal|partnership|china|chinese|tour|camp|foundation|charity|"
     r"business|commercial|advertis\w*|jersey sales|all-star voting|"
     r"hall of fame|retire|retirement|documentary|podcast|fined|fine|"
-    r"suspend\w*|expansion|preseason games|overseas|global games)\b",
+    r"suspend\w*|expansion|preseason games|overseas|global games|"
+    r"mvp|award|milestone|all-star|comeback|record-breaking|historic)\b",
+    re.IGNORECASE,
+)
+TEAM_KEYWORDS = re.compile(
+    r"\b(head coach|coach|general manager|front office|ownership|owner|"
+    r"arena|stadium|jersey|uniform|rebrand|relocat\w*|expansion|"
+    r"draft lottery|salary cap|luxury tax|training camp|preseason|"
+    r"schedule release|christmas day|all-star weekend|play-in|"
+    r"retire.*jersey|jersey retirement|banner|championship parade)\b",
     re.IGNORECASE,
 )
 TOPIC_KEYWORDS = re.compile(
@@ -926,6 +935,9 @@ def star_summary_cn(headline, description, label, kind):
     if kind == "话题":
         return (f"ESPN 报道了围绕{who}的球迷/舆论话题，国内球迷圈也在热议；"
                 "本条为编辑转述，不冒充大V原话，具体以 ESPN 原文为准。")
+    if kind == "球队":
+        return (f"据 ESPN 报道，{who}有球队动态更新，目前标注为「{label}」，"
+                "具体细节以 ESPN 原文与球队官方发布为准。")
     type_cn = next((cn for pat, cn in STAR_TYPE_CN if pat.search(text)),
                    "场外资讯动态")
     return (f"据 ESPN 报道，{who}有{type_cn}，目前标注为「{label}」，"
@@ -933,17 +945,21 @@ def star_summary_cn(headline, description, label, kind):
 
 
 def fetch_star_news(hours=72, limit=10):
-    """球星/联盟场外资讯（代言、中国行、处罚、扩军等）+ 话题类报道。
+    """联盟资讯精选：重要球队动态 + 球星动态 + 话题类报道。
 
-    返回 {"star": [...], "topic": [...]}，每条含 label（官宣/传闻）、
-    headline/description（英文原文，供 LLM 翻译）、summary_cn（模板转述）。
-    新闻接口失败返回 None。关键词命中的优先，其余按时间倒序补位。
+    用户规则（2026-12-19）：联盟资讯不以「交易传闻」为纲，只选取比较
+    重要的球队与球星信息资讯，宁缺毋滥——球星/球队条必须命中关键词
+    （代言、中国行、处罚、扩军、教练/管理层、球馆、球衣等）才入选，
+    普通新闻不凑数。交易类由 fetch_trades 单独处理后并入同一板块。
+    返回 {"star": [...], "team": [...], "topic": [...]}，每条含
+    label（官宣/传闻）、headline/description、summary_cn。
+    新闻接口失败返回 None。
     """
     articles = fetch_news_articles()
     if articles is None:
         return None
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
-    star, topic = [], []
+    star, team, topic = [], [], []
     for article in articles:
         headline = article.get("headline", "")
         description = article.get("description", "")
@@ -966,17 +982,22 @@ def fetch_star_news(hours=72, limit=10):
                  and not RUMOR_MARKERS.search(headline) else "传闻")
         if TOPIC_KEYWORDS.search(headline):
             kind, bucket = "话题", topic
-        else:
+        elif TEAM_KEYWORDS.search(text) and not STAR_KEYWORDS.search(text):
+            kind, bucket = "球队", team
+        elif STAR_KEYWORDS.search(text):
             kind, bucket = "球星", star
+        else:
+            continue  # 非重要动态不入选，宁缺毋滥
         bucket.append({
             "when": when, "label": label, "kind": kind,
             "headline": headline, "description": description,
-            "keyword_hit": bool(STAR_KEYWORDS.search(text)),
+            "keyword_hit": True,
             "summary_cn": star_summary_cn(headline, description, label, kind),
         })
-    star.sort(key=lambda x: (not x["keyword_hit"], -x["when"].timestamp()))
+    star.sort(key=lambda x: -x["when"].timestamp())
+    team.sort(key=lambda x: -x["when"].timestamp())
     topic.sort(key=lambda x: -x["when"].timestamp())
-    return {"star": star[:limit], "topic": topic[:6]}
+    return {"star": star[:limit], "team": team[:6], "topic": topic[:6]}
 
 
 def fetch_topic_rss(limit=4):
@@ -1122,6 +1143,7 @@ def template_narrative(report_date, data):
     chinese_players = data.get("chinese_players") or []
     has_chinese = yang_has_news or bool(chinese_players)
     star_news = (data.get("star_news") or {}).get("star") or []
+    team_news = (data.get("star_news") or {}).get("team") or []
     topic_news = list((data.get("star_news") or {}).get("topic") or [])
     topic_news += data.get("topic_rss") or []
     n = len(finals)
@@ -1219,12 +1241,15 @@ def template_narrative(report_date, data):
         sec2_head = "球星数据未更新"
         paras = ["本比赛日球星数据接口未更新，暂时无法排出得分榜。"]
 
-    # 03 联盟资讯：交易 + 球星资讯/话题填补 + 伤病，总量封顶保篇幅
+    # 03 联盟资讯：精选重要球队动态 + 球星动态（含交易，但不以交易
+    # 传闻为纲、不设交易标题）+ 话题 + 重大伤病，总量封顶保篇幅。
     trades, injuries = data["trades"], data["injuries"]
     sec3_items = []
     if trades:
-        for t in trades:
+        for t in trades[:3]:  # 交易只选最重要的几条
             sec3_items.append(f"[{t['label']}] {t['summary_cn']}")
+    for s in team_news[:2]:
+        sec3_items.append(f"[球队·{s['label']}] {s['summary_cn']}")
     star_fill = [s for s in star_news if s not in star_in_sec2][:budget["star"]]
     for s in star_fill:
         sec3_items.append(f"[球星·{s['label']}] {s['summary_cn']}")
@@ -1242,14 +1267,13 @@ def template_narrative(report_date, data):
         if trades is None and injuries is None and data.get("star_news") is None:
             sec3_items = ["新闻与伤病接口暂时不可用，本期省略这一板块内容。"]
         else:
-            sec3_items = ["近两日无重要交易与球星资讯，联盟暂时风平浪静。"]
-    trade_n = len(trades) if trades else 0
-    if star_fill or topic_news[:budget["topic"]]:
-        sec3_head = "比赛不多，球星资讯与球迷话题补上"
-    elif trade_n:
-        sec3_head = f"交易市场有{trade_n}条新动态，官宣传闻分开看"
+            sec3_items = ["近两日无重要的球队与球星动态，联盟暂时风平浪静。"]
+    if star_fill or team_news[:2] or topic_news[:budget["topic"]]:
+        sec3_head = "球队与球星动态精选，官宣传闻分开看"
+    elif trades:
+        sec3_head = "球队动态精选，官宣传闻分开看"
     else:
-        sec3_head = "交易市场暂时安静，联盟资讯从简"
+        sec3_head = "联盟暂时风平浪静，动态从简"
 
     # 04 中国球员追踪：杨瀚森 + WNBA/NCAA/G League 等海外中国球员，
     # 任一有当日资讯即出现；全无消息整块省略（编号由版式自适应）。
@@ -1379,6 +1403,9 @@ def llm_narrative(report_date, data, fallback):
         "games_count": len(data["finals"]),
         "filler_budget": filler_budget(len(data["finals"]),
                                        chinese_has_news(data)),
+        "team_news": [{"label": s["label"], "headline_en": s["headline"],
+                       "description_en": s["description"]}
+                      for s in ((data.get("star_news") or {}).get("team") or [])],
         "star_news": [{"label": s["label"], "headline_en": s["headline"],
                        "description_en": s["description"]}
                       for s in ((data.get("star_news") or {}).get("star") or [])],
@@ -1404,12 +1431,12 @@ def llm_narrative(report_date, data, fallback):
         "常用译名（如 Tyrese Maxey 写马克西、Joel Embiid 写恩比德、"
         "Jamal Murray 写贾马尔·穆雷、Giannis Antetokounmpo 写字母哥），"
         "不确定的用音译，不要保留英文原名；一句话总结、板块标题、正文"
-        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时）和 chinese_players 里的海外中国球员（WNBA/NCAA/G League 等，英文新闻翻译转述），只写给定资讯、不要编造；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病。文风像体育报纸：密排、叙述段落、每板块先一句话"
+        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时）和 chinese_players 里的海外中国球员（WNBA/NCAA/G League 等，英文新闻翻译转述），只写给定资讯、不要编造；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病；⑤sec3 联盟资讯是精选的重要球队动态+球星动态（team_news 球队条以[球队·官宣]/[球队·传闻]开头、star_news 球星条以[球星·官宣]/[球星·传闻]开头、trades 交易只是其中一部分以[官宣]/[传闻]开头且最多 3 条），sec3_headline 不要用「交易传闻」「交易市场」类标题，只选重要的、宁缺毋滥，官宣/传闻标注保留。文风像体育报纸：密排、叙述段落、每板块先一句话"
         "小标题再正文。只返回 JSON，不要解释，字段如下："
         "summary（一句话总结）, sec1_headline, sec1_intro（一段）, "
         "game_notes（与 finals 等长的字符串数组，每场1-2句点评）, "
         "sec2_headline, sec2_paras（字符串数组）, sec3_headline, "
-        "sec3_items（字符串数组，每条以[官宣]/[传闻]/[伤病]/[球星·官宣]/[球星·传闻]/[话题]开头）, "
+        "sec3_items（字符串数组，每条以[官宣]/[传闻]/[球队·官宣]/[球队·传闻]/[球星·官宣]/[球星·传闻]/[伤病]/[话题]开头）, "
         "sec4_headline, sec4_paras（字符串数组）, sec5_quote（带中文引号的"
         "编辑点评一句话）, sec5_para, sec6_headline, sec6_para。\n"
         + json.dumps(payload_data, ensure_ascii=False)
@@ -1908,6 +1935,7 @@ def collect_data(report_date):
         f"球星榜 {len(scorers)} 人，伤病 {len(injuries) if injuries else 0} 条，"
         f"交易 {len(trades) if trades else 0} 条，"
         f"球星资讯 {len(star_news['star']) if star_news else 0} 条，"
+        f"球队动态 {len(star_news.get('team') or []) if star_news else 0} 条，"
         f"话题 {len(star_news['topic']) if star_news else 0}+RSS{len(topic_rss)} 条，"
         f"杨瀚森有消息={yang['has_news']}，海外中国球员资讯 {len(chinese_players)} 条，"
         f"预告 {len(upcoming)} 场（美东{result['upcoming_day']}）")
