@@ -21,7 +21,7 @@
    03 条目「小标题：内容（来源：X）」结构且过滤赛后战报、06 预告
    带焦点战/二番战/连胜连败/全美直播分析条、01 单场点评带止血/
    连胜终结等背景句、04 按联赛分子标题。04 中国球员资讯源：ESPN
-   WNBA boxscore/新闻 + 直播吧/虎扑中文新闻（中文名筛选近 72 小时
+   WNBA boxscore/新闻 + 直播吧/虎扑/新浪体育中文新闻（中文名筛选近 72 小时
    标题，过滤社媒八卦类，标注来源，抓取失败静默回退）。
    内容为叙述段落：默认用数据驱动的模板生成；若配置了可选 Secrets
    LLM_API_KEY / LLM_BASE_URL / LLM_MODEL，则调用 OpenAI 兼容接口生成
@@ -535,7 +535,7 @@ def fetch_yang_hansen(finals, upcoming, report_date=None):
 # 球员、在美高/美国职业联赛（G League、NCAA 等）的中国球员有真实
 # 资讯也一并放进栏目；没有就按原规则省略，不编造、不硬凑。
 # 数据源：ESPN WNBA 赛果/boxscore + WNBA/NCAA/NBA 新闻关键词筛选
-# （按球员英文名匹配）+ 直播吧/虎扑中文新闻（按球员中文名筛选，
+# （按球员英文名匹配）+ 直播吧/虎扑/新浪体育中文新闻（按球员中文名筛选，
 # 2026-12-19 用户批准接入，补美高/NCAA/WNBA 中国球员中文资讯；
 # 实测两源公开页无登录可抓，见 fetch_chinese_cn_news 注释）。
 # 抓不到就不放，不编造。
@@ -561,7 +561,7 @@ CHINESE_NEWS_SOURCES = [
 ]
 WNBA_API = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba"
 
-# ---------- 直播吧 / 虎扑中文新闻（中国球员资讯补充源） ----------
+# ---------- 直播吧 / 虎扑 / 新浪体育中文新闻（中国球员资讯补充源） ----------
 # 实测结论（2026-12-19 本地无登录抓取）：
 # - 直播吧 news.zhibo8.com/nba/ 新闻列表页 200、服务端渲染，
 #   标题链接形如 //news.zhibo8.com/nba/YYYY-MM-DD/<id>native.htm，
@@ -570,9 +570,17 @@ WNBA_API = "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba"
 # - 虎扑 voice.hupu.com/nba 与 /cba 新闻列表页 200、服务端渲染，
 #   条目链接 /bbs/<id>，标题后带来源与相对时间（X小时前/X天前）；
 #   /cba 频道有赵维伦（NJCAA）、曾凡博等中国球员条目。
-# Actions 出口 IP 为海外机房 IP，两源有被限流/拦截的可能；故短超时、
-# 每源每天只请求 1 次（共 3 个请求）、失败静默回退 ESPN 源，
-# 不影响出刊。只抓公开标题，不绕登录/验证码。
+# - 新浪体育（2026-12-19 用户批准接入）：PC 频道页 sports.sina.com.cn/nba/
+#   与 basketball/nba/ 均为精选旧闻、无当日列表；手机站 sports.sina.cn/nba
+#   （跳转 nba.sina.cn）200、服务端渲染当日新闻列表，标题链接形如
+#   sports.sina.cn/nba/other/YYYY-MM-DD/detail-<id>.d.html，日期在 URL 里，
+#   标题后带评论数与「NBA综合」分类后缀需剥离。中文编辑视角，中国球员
+#   与球星原话覆盖接地气；同一批标题还供 03 联盟资讯精选（见
+#   _sina_star_items）。列表只有当日约 20 条，72 小时窗口内以当日为主。
+# Actions 出口 IP 为海外机房 IP，三源有被限流/拦截的可能；故短超时、
+# 每源每天只请求 1 次（新浪标题列表模块级缓存，中国球员与联盟资讯
+# 共用同一次请求）、失败静默回退 ESPN 源，不影响出刊。只抓公开标题，
+# 不绕登录/验证码。
 _CN_NEWS_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 "
                "Safari/537.36",
@@ -689,8 +697,62 @@ def _fetch_hupu_cn_news(cutoff):
     return items
 
 
+_SINA_TITLES_CACHE = None
+
+
+def _fetch_sina_titles():
+    """新浪体育手机站 NBA 当日新闻标题列表（模块级缓存，只请求一次）。
+
+    返回 [(title, when, link)]；失败抛异常由调用方静默跳过。
+    """
+    global _SINA_TITLES_CACHE
+    if _SINA_TITLES_CACHE is not None:
+        return _SINA_TITLES_CACHE
+    try:
+        resp = requests.get("https://sports.sina.cn/nba",
+                            headers=_CN_NEWS_UA, timeout=20)
+        resp.raise_for_status()
+    except Exception:
+        _SINA_TITLES_CACHE = []  # 失败也缓存，避免同一期重复等超时
+        raise
+    resp.encoding = "utf-8"  # 手机站为 UTF-8，apparent_encoding 会误判
+    items, seen = [], set()
+    for m in re.finditer(
+            r'<a[^>]+href="(https?://sports\.sina\.cn/[^"]*?/'
+            r'(\d{4}-\d{2}-\d{2})/detail-[^"]+)"[^>]*>(.*?)</a>',
+            resp.text, re.S):
+        link, date_s, raw = m.groups()
+        try:
+            day = datetime.strptime(date_s, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        title = _cn_clean(raw)
+        # 剥离尾部评论数与分类后缀，如「… 20 NBA综合」「… NBA综合」
+        title = re.sub(r"(?:\s+\d+)?\s+(NBA综合|综合)\s*$", "", title).strip()
+        title = re.sub(r"[\U0001F300-\U0001FAFF☀-➿]", "", title).strip()
+        if len(title) < 8 or title in seen:
+            continue
+        seen.add(title)
+        when = datetime(day.year, day.month, day.day, tzinfo=BEIJING)
+        items.append((title, when, link.split("?")[0]))
+    _SINA_TITLES_CACHE = items
+    return items
+
+
+def _fetch_sina_cn_news(cutoff_date):
+    """新浪体育 NBA 新闻列表：按追踪球员中文名筛选标题。"""
+    items = []
+    for title, when, link in _fetch_sina_titles():
+        if when.date() < cutoff_date:
+            continue
+        item = _cn_news_item(title, "新浪体育", when, link)
+        if item:
+            items.append(item)
+    return items
+
+
 def fetch_chinese_cn_news(hours=72, limit=3):
-    """直播吧+虎扑中文新闻里的中国球员资讯（近 hours 小时）。
+    """直播吧+虎扑+新浪体育中文新闻里的中国球员资讯（近 hours 小时）。
 
     每名球员只取评分最高的一条（比赛数据/出战状态优先，八卦类已
     过滤），按评分与时间排序取 limit 条。任一源失败静默跳过，
@@ -700,7 +762,8 @@ def fetch_chinese_cn_news(hours=72, limit=3):
     cutoff_date = (datetime.now(BEIJING) - timedelta(hours=hours)).date()
     pool = []
     for label, fn, arg in (("直播吧", _fetch_zhibo8_cn_news, cutoff_date),
-                           ("虎扑", _fetch_hupu_cn_news, cutoff)):
+                           ("虎扑", _fetch_hupu_cn_news, cutoff),
+                           ("新浪体育", _fetch_sina_cn_news, cutoff_date)):
         try:
             got = fn(arg)
             pool += got
@@ -708,7 +771,7 @@ def fetch_chinese_cn_news(hours=72, limit=3):
                 f"{[(i['player'], i['headline'][:24]) for i in got[:3]] if got else ''}")
         except Exception as e:  # noqa: BLE001
             log(f"中国球员中文新闻源 {label} 抓取失败，本期跳过: {e}")
-    # 同标题去重（两源转载同一条时保留先到的直播吧版），每人一条
+    # 同标题去重（三源转载同一条时保留先到的直播吧版），每人一条
     best = {}
     for item in pool:
         key = item["player"]
@@ -763,7 +826,7 @@ def _chinese_wnba_games(game_day):
 
 
 def fetch_chinese_players(game_day, hours=72, limit=3, yang_has_news=False):
-    """中国球员当日资讯：WNBA 赛果 + 直播吧/虎扑中文新闻 + ESPN 新闻。
+    """中国球员当日资讯：WNBA 赛果 + 直播吧/虎扑/新浪体育中文新闻 + ESPN 新闻。
 
     只放真实抓到的资讯（近 hours 小时），抓不到返回 []，栏目按原
     规则省略。合并去重：WNBA boxscore 数据优先，其次中文新闻
@@ -1230,6 +1293,69 @@ def star_summary_cn(headline, description, label, kind):
             "具体细节以 ESPN 原文与官方发布为准。")
 
 
+# 新浪标题进 03 联盟资讯的精选规则：只留重要球队/球星场外动态，
+# 过滤赛后战报、国内联赛（CBA/WCBA 等非 NBA）、八卦周边。
+_SINA_STAR_KW = re.compile(
+    r"交易|签约|续约|合同|加盟|转会|买断|裁掉|解雇|下课|聘任|主帅|"
+    r"教练|管理层|总经理|老板|收购|市值|扩军|球馆|球衣|退役|名人堂|"
+    r"代言|中国行|全明星|处罚|罚款|禁赛|调查|官宣|官方|宣布|"
+    r"首轮|选秀|状元|MVP|奖项|入选|伤停|手术|报销|复出")
+_SINA_TEAM_KW = re.compile(
+    r"解雇|下课|聘任|主帅|教练|管理层|总经理|老板|收购|市值|扩军|"
+    r"球馆|球衣|球队|官方宣布|官宣")
+_SINA_NON_NBA = re.compile(
+    r"CBA|WCBA|同曦|英励|篮协|中国男篮|中国女篮|国足|中超|"
+    r"胜负彩|竞彩|赔率|盘口")
+_SINA_RECAP = re.compile(
+    r"砍下|狂砍|得到\d+分|拿下\d+分|贡献\d+分|\d+分\d+板|"
+    r"战胜|击败|险胜|大胜|逆转|绝杀|不敌|负于|连败|连胜|"
+    r"三双|两双|准绝杀|压哨")
+
+
+def _sina_star_items(cutoff):
+    """新浪体育标题里精选的球队/球星动态（03 联盟资讯中文补充源）。
+
+    与 ESPN 源同一精选标准：命中重要关键词、非战报/非国内联赛/非八卦
+    才入选，宁缺毋滥；官宣/传闻按标题措辞标注。失败静默返回空桶。
+    """
+    star, team = [], []
+    try:
+        titles = _fetch_sina_titles()
+    except Exception as e:  # noqa: BLE001
+        log(f"新浪体育标题抓取失败，本期跳过该源: {e}")
+        return star, team
+    for title, when, link in titles:
+        if when < cutoff:
+            continue
+        if (_SINA_NON_NBA.search(title) or _SINA_RECAP.search(title)
+                or RECAP_CN_PATTERNS.search(title)
+                or _CN_NEWS_BAD.search(title)
+                or not _SINA_STAR_KW.search(title)):
+            continue
+        if any(cn in title for cn, _league in CHINESE_TRACKED_CN):
+            continue  # 中国球员资讯归 04 板块，不在 03 重复
+        label = ("官宣" if re.search(r"官宣|官方|宣布", title)
+                 and not re.search(r"美媒|美记|记者|曝|传闻|考虑|可能", title)
+                 else "传闻")
+        kind = "球队" if _SINA_TEAM_KW.search(title) else "球星"
+        who = next((cn for cn in sorted(set(PLAYER_CN.values()),
+                                         key=len, reverse=True)
+                    if len(cn) >= 2 and cn in title), "")
+        seg = re.split(r"[：:]", title)
+        subhead = (f"{who}动态" if who else
+                   (seg[1] if len(seg) > 1 and len(seg[0]) <= 6
+                    else seg[0])[:12].strip())
+        item = {"when": when, "label": label, "kind": kind,
+                "headline": title, "description": "",
+                "keyword_hit": True, "subhead": subhead,
+                "source": "新浪体育",
+                "summary_cn": f"据新浪体育报道：{title}。"}
+        (team if kind == "球队" else star).append(item)
+    log(f"新浪体育联盟资讯候选：球星 {len(star)} 条、球队 {len(team)} 条"
+        f"{[i['headline'][:24] for i in (star + team)[:3]]}")
+    return star, team
+
+
 def fetch_star_news(hours=72, limit=10):
     """联盟资讯精选：重要球队动态 + 球星动态 + 话题类报道。
 
@@ -1239,13 +1365,20 @@ def fetch_star_news(hours=72, limit=10):
     普通新闻不凑数。交易类由 fetch_trades 单独处理后并入同一板块。
     返回 {"star": [...], "team": [...], "topic": [...]}，每条含
     label（官宣/传闻）、headline/description、summary_cn。
-    新闻接口失败返回 None。
+    ESPN 与新浪两源都无内容才返回 None。
     """
     articles = fetch_news_articles()
-    if articles is None:
-        return None
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
     star, team, topic = [], [], []
+    # 新浪体育中文标题先行入桶（接地气的中文动态优先），ESPN 补位；
+    # ESPN 接口失败时新浪源仍可独立支撑 03 板块。
+    sina_star, sina_team = _sina_star_items(cutoff)
+    star += sina_star
+    team += sina_team
+    if articles is None:
+        if not (star or team):
+            return None
+        articles = []
     for article in articles:
         headline = article.get("headline", "")
         description = article.get("description", "")
@@ -2144,11 +2277,13 @@ def llm_narrative(report_date, data, fallback):
         "games_count": len(data["finals"]),
         "filler_budget": filler_budget(len(data["finals"]),
                                        chinese_has_news(data)),
-        "team_news": [{"label": s["label"], "headline_en": s["headline"],
-                       "description_en": s["description"]}
+        "team_news": [{"label": s["label"], "headline": s["headline"],
+                       "description": s["description"],
+                       "source": s.get("source", "ESPN")}
                       for s in ((data.get("star_news") or {}).get("team") or [])],
-        "star_news": [{"label": s["label"], "headline_en": s["headline"],
-                       "description_en": s["description"]}
+        "star_news": [{"label": s["label"], "headline": s["headline"],
+                       "description": s["description"],
+                       "source": s.get("source", "ESPN")}
                       for s in ((data.get("star_news") or {}).get("star") or [])],
         "topic_news": [{"headline_en": s["headline"],
                         "description_en": s["description"],
@@ -2180,7 +2315,7 @@ def llm_narrative(report_date, data, fallback):
         "常用译名（如 Tyrese Maxey 写马克西、Joel Embiid 写恩比德、"
         "Jamal Murray 写贾马尔·穆雷、Giannis Antetokounmpo 写字母哥），"
         "不确定的用音译，不要保留英文原名；一句话总结、板块标题、正文"
-        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时）和 chinese_players 里的中国球员（WNBA/NCAA/G League/美高等；headline 为中文时是直播吧/虎扑新闻标题，按标题内容转述并标明来源，如「据直播吧报道」；为英文时是 ESPN 新闻，翻译转述），只写给定资讯、不要编造标题之外的细节；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病；⑤sec3 联盟资讯是精选的重要球队动态+球星动态（team_news 球队条以[球队·官宣]/[球队·传闻]开头、star_news 球星条以[球星·官宣]/[球星·传闻]开头、trades 交易只是其中一部分以[官宣]/[传闻]开头且最多 3 条），sec3_headline 不要用「交易传闻」「交易市场」类标题，只选重要的、宁缺毋滥，官宣/传闻标注保留。⑥板块小标题必须编辑化：sec1/sec2/sec3/sec4/sec6_headline 都要写成「人物+事件」式编辑标题，如「马克西压哨止血，老鹰19分逆转掘金」「31分的马克西、32分的沃克，和写进失误栏的那记三双」，严禁「今日赛况」「球星动态」「交易传闻」「伤病情况」「明日赛程」这类通用词标题。⑦sec2 写 3-4 人的叙事段落（不是得分榜复述）：用 top_scorers 的全面数据（points/rebounds/assists，null 的项不要写），triple_double 为 true 的写三双、near_triple 为 true 的写准三双，没有三双数据不要硬写三双；不要把多人写成「今日得分王」，得分王只有 points 最高那一个。⑧sec3 每条统一结构「[标签] 小标题：内容（来源：ESPN）」，小标题是人物/球队+事件短语；只写场外动态，严禁把赛后战报（战胜/险胜/准三双帮助某队等）写进 sec3。⑨sec4_paras 每段以【NBA 赛场】/【WNBA · 海外女篮】/【NCAA · G League】分组前缀开头，按球员所属联赛归组。⑩sec5：real_quotes 非空时必须用其中一条真实引语（中文原样引用、英文忠实翻译），sec5_quote 用引号体、sec5_para 写「—— 作者（来源：X，真实抓取的公开引述）」，不得改写引语内容、不得换作者；real_quotes 为空时 sec5 是「编辑一句话」短评，必须带具体比赛或人物，严禁「精彩纷呈」「表现出色」等套话，绝不编造大V/球迷引语或署名。⑪sec6 除赛程外给 sec6_bullets 分析条（2-4 条字符串）：焦点战（带排名/连胜）、二番战（upcoming 对阵与 finals 对阵相同才写，附上一场比分）、连胜与连败、全美直播（只写 upcoming 里 national_tv 非空的场次，不要写 CCTV5）。文风像体育报纸：密排、叙述段落、每板块先一句话"
+        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时）和 chinese_players 里的中国球员（WNBA/NCAA/G League/美高等；headline 为中文时是直播吧/虎扑/新浪体育新闻标题，按标题内容转述并标明来源，如「据新浪体育报道」；为英文时是 ESPN 新闻，翻译转述），只写给定资讯、不要编造标题之外的细节；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病；⑤sec3 联盟资讯是精选的重要球队动态+球星动态（team_news 球队条以[球队·官宣]/[球队·传闻]开头、star_news 球星条以[球星·官宣]/[球星·传闻]开头、trades 交易只是其中一部分以[官宣]/[传闻]开头且最多 3 条），sec3_headline 不要用「交易传闻」「交易市场」类标题，只选重要的、宁缺毋滥，官宣/传闻标注保留。⑥板块小标题必须编辑化：sec1/sec2/sec3/sec4/sec6_headline 都要写成「人物+事件」式编辑标题，如「马克西压哨止血，老鹰19分逆转掘金」「31分的马克西、32分的沃克，和写进失误栏的那记三双」，严禁「今日赛况」「球星动态」「交易传闻」「伤病情况」「明日赛程」这类通用词标题。⑦sec2 写 3-4 人的叙事段落（不是得分榜复述）：用 top_scorers 的全面数据（points/rebounds/assists，null 的项不要写），triple_double 为 true 的写三双、near_triple 为 true 的写准三双，没有三双数据不要硬写三双；不要把多人写成「今日得分王」，得分王只有 points 最高那一个。⑧sec3 每条统一结构「[标签] 小标题：内容（来源：X）」，X 用条目 source 字段（ESPN/新浪体育等），headline 为中文时按标题转述、为英文时翻译转述，小标题是人物/球队+事件短语；只写场外动态，严禁把赛后战报（战胜/险胜/准三双帮助某队等）写进 sec3。⑨sec4_paras 每段以【NBA 赛场】/【WNBA · 海外女篮】/【NCAA · G League】分组前缀开头，按球员所属联赛归组。⑩sec5：real_quotes 非空时必须用其中一条真实引语（中文原样引用、英文忠实翻译），sec5_quote 用引号体、sec5_para 写「—— 作者（来源：X，真实抓取的公开引述）」，不得改写引语内容、不得换作者；real_quotes 为空时 sec5 是「编辑一句话」短评，必须带具体比赛或人物，严禁「精彩纷呈」「表现出色」等套话，绝不编造大V/球迷引语或署名。⑪sec6 除赛程外给 sec6_bullets 分析条（2-4 条字符串）：焦点战（带排名/连胜）、二番战（upcoming 对阵与 finals 对阵相同才写，附上一场比分）、连胜与连败、全美直播（只写 upcoming 里 national_tv 非空的场次，不要写 CCTV5）。文风像体育报纸：密排、叙述段落、每板块先一句话"
         "小标题再正文。只返回 JSON，不要解释，字段如下："
         "summary（一句话总结）, sec1_headline, sec1_intro（一段）, "
         "game_notes（与 finals 等长的字符串数组，每场1-2句点评）, "
