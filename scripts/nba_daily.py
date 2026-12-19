@@ -11,8 +11,11 @@
    叙述文字（只喂结构化数据、要求不编造），失败自动回退模板并记录日志。
 3. Playwright 手机宽度视口渲染整页长图 PNG（密排杂志版式）。
 4. 按日期归档到仓库 nba/ 目录：nba-YYYY-MM-DD.html / .png（workflow 负责 commit）。
-5. PushPlus 推送（必备）；邮件为可选渠道，配置了 SMTP Secrets 才发
-   （正文完整战报 + 链接，附件 HTML+PNG），没配置就跳过、不算失败。
+5. PushPlus 推送（必备）：html 模板，微信里直接显示日报长图
+   （图片走 jsdelivr 链接，发送前探活 CDN，html 发送失败回退文本模板
+   重发一次，两次都失败才标红）；邮件为可选渠道，配置了 SMTP
+   Secrets 才发（正文完整战报 + 链接，附件 HTML+PNG），没配置就
+   跳过、不算失败。
 
 日期逻辑：战报日期为北京时间当天。14:30 运行时，赛果取北京时间当天
 凌晨至上午已结束的比赛（美东前一晚，即美东日期 = 战报日期 - 1）；
@@ -1292,25 +1295,68 @@ def send_email(report_date, text_body, html_path, png_path):
     log(f"邮件已发送至 {mail_to}（附件 {html_path.name} + {png_path.name}）")
 
 
-def send_pushplus(report_date, summary, link):
-    token = os.environ.get("PUSHPLUS_TOKEN", "").strip()
-    if not token:
-        raise RuntimeError("PushPlus 未发送：缺少 Secret PUSHPLUS_TOKEN")
+def _pushplus_post(token, title, content, template):
     resp = requests.post(
         "https://www.pushplus.plus/send",
-        json={
-            "token": token,
-            "title": f"NBA日报 {report_date:%Y-%m-%d}",
-            "content": f"{summary}\n\n完整战报：{link}",
-            "template": "txt",
-        },
+        json={"token": token, "title": title, "content": content, "template": template},
         timeout=30,
     )
     resp.raise_for_status()
     result = resp.json()
     if result.get("code") != 200:
         raise RuntimeError(f"PushPlus 返回异常：{result}")
-    log(f"PushPlus 已推送（code=200，流水号 {result.get('data')}）")
+    return result
+
+
+def _wait_cdn_image(png_link):
+    """归档 commit 在发送之前，但 jsdelivr 可能还没同步到新图。
+
+    发送前探活几次（最多约 1 分钟）；探不到也照常发送——微信里点开
+    时多半已同步，且正文另有完整战报链接兜底。只记录日志，不拦截。
+    """
+    for attempt in range(1, 7):
+        try:
+            resp = requests.head(png_link, timeout=15, allow_redirects=True)
+            if resp.status_code == 200:
+                log(f"长图 CDN 已可达（第 {attempt} 次探活）：{png_link}")
+                return
+            log(f"长图 CDN 探活第 {attempt} 次返回 {resp.status_code}，稍后重试")
+        except Exception as e:  # noqa: BLE001
+            log(f"长图 CDN 探活第 {attempt} 次失败：{e}")
+        if attempt < 6:
+            time.sleep(10)
+    log("警告：长图 CDN 暂未探活成功，仍发送推送（点开时可能需稍等同步）")
+
+
+def send_pushplus(report_date, summary, link, png_link):
+    token = os.environ.get("PUSHPLUS_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("PushPlus 未发送：缺少 Secret PUSHPLUS_TOKEN")
+    title = f"NBA日报 {report_date:%Y-%m-%d}"
+    _wait_cdn_image(png_link)
+    # html 模板：微信推送里直接显示长图。图片文件名带日期、每天不重名，
+    # 再带确定性的日期参数 ?v=YYYYMMDD 防 CDN 旧缓存（同日补跑覆盖时
+    # 链接保持稳定，不用随机数）。
+    img_src = f"{png_link}?v={report_date:%Y%m%d}"
+    html_content = (
+        f"<p>{html_lib.escape(summary)}</p>"
+        f'<p><a href="{link}"><img src="{img_src}" style="width:100%" '
+        f'alt="NBA日报长图（点图打开完整战报）"></a></p>'
+        f'<p style="text-align:center">'
+        f'<a href="{link}" style="display:inline-block;padding:10px 28px;'
+        f'background:#1D428A;color:#ffffff;text-decoration:none;'
+        f'border-radius:6px;font-size:16px">打开完整战报</a></p>'
+        f'<p>完整战报链接：<a href="{link}">{link}</a></p>'
+    )
+    try:
+        result = _pushplus_post(token, title, html_content, "html")
+        log(f"PushPlus 已推送长图（html 模板，code=200，流水号 {result.get('data')}）")
+        return
+    except Exception as e:  # noqa: BLE001
+        log(f"警告：PushPlus html 模板发送失败（{e}），回退文本模板重发一次")
+    # 回退文本模板，保证推送到达；回退也失败则抛错标红，不假成功
+    result = _pushplus_post(token, title, f"{summary}\n\n完整战报：{link}", "txt")
+    log(f"PushPlus 已推送（文本模板回退成功，code=200，流水号 {result.get('data')}）")
 
 
 # ---------- 主流程 ----------
@@ -1332,6 +1378,7 @@ def main():
     html_path = out_dir / f"nba-{report_date:%Y-%m-%d}.html"
     png_path = out_dir / f"nba-{report_date:%Y-%m-%d}.png"
     link = f"https://cdn.jsdelivr.net/gh/{REPO}@{BRANCH}/nba/{html_path.name}"
+    png_link = f"https://cdn.jsdelivr.net/gh/{REPO}@{BRANCH}/nba/{png_path.name}"
     text_path = out_dir / f".nba-{report_date:%Y-%m-%d}.txt"  # 正文缓存（不提交）
 
     if not args.send_only:
@@ -1366,7 +1413,7 @@ def main():
     errors = []
     for name, fn in [
         ("邮件", lambda: send_email(report_date, text, html_path, png_path)),
-        ("PushPlus", lambda: send_pushplus(report_date, summary, link)),
+        ("PushPlus", lambda: send_pushplus(report_date, summary, link, png_link)),
     ]:
         try:
             fn()
