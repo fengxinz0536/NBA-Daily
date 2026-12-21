@@ -2386,7 +2386,8 @@ def fetch_real_quotes(topic_rss, star_news, finals=None, scorers=None,
     rel_kws = _relevance_keywords(finals, scorers) - {"NBA"}
     deduped.sort(key=lambda q: (
         -sum(1 for k in rel_kws if k in q["quote"]) * 20
-        + len(q["quote"]) / 5))
+        + len(q["quote"]) / 5
+        + max(0, len(q["quote"]) - 42)))
     log(f"真实引语候选：{len(deduped)} 条"
         f"{[q['author'] for q in deduped] if deduped else '（无，05 板块用编辑一句话）'}")
     return deduped[:3]
@@ -2476,6 +2477,11 @@ def stat_line_cn(r):
         bits.append(f"{r['rebounds']}篮板")
     if r.get("assists") is not None:
         bits.append(f"{r['assists']}助攻")
+    # 盖帽/抢断只在亮眼时写（loomy「字母哥33+10+6+6帽」式）
+    if (r.get("blocks") or 0) >= 3:
+        bits.append(f"{r['blocks']}盖帽")
+    if (r.get("steals") or 0) >= 3:
+        bits.append(f"{r['steals']}抢断")
     return "、".join(bits)
 
 
@@ -2529,8 +2535,20 @@ def game_note(g, standings):
     leader_bits = []
     for side in (winner, loser):
         if side["leaders"]:
-            leader_bits.append(
-                f"{side['leaders'][0]['name']}{side['leaders'][0]['points']}分")
+            ld = side["leaders"][0]
+            bit = f"{ld['name']}{ld['points']}分"
+            # 胜方领袖高分时带全面数据（loomy「字母哥33+10+6+6帽
+            # 攻防通吃」），不再每场机械报两个得分王分数
+            if side is winner and ld["points"] >= 27:
+                line = (side.get("rating_lines") or {}).get(ld["name"]) or {}
+                extra = [line[k] for k in ("rebounds", "assists")
+                         if line.get(k) is not None]
+                if extra:
+                    bit = (f"{ld['name']}{ld['points']}+"
+                           + "+".join(str(x) for x in extra))
+                    if (line.get("blocks") or 0) >= 3:
+                        bit += f"+{line['blocks']}帽"
+            leader_bits.append(bit)
     w_n = (standings.get(winner["abbr"]) or {}).get("streak_n", 0)
     l_n = (standings.get(loser["abbr"]) or {}).get("streak_n", 0)
     if l_n <= -4:
@@ -2554,9 +2572,35 @@ def game_note(g, standings):
     bits = [head]
     if leader_bits:
         bits.append("、".join(leader_bits))
-    if bg:
+    # 极端排名语境（loomy「国王跌至4胜23负」「稳坐东部第一」）
+    # 优先于弱背景（2连胜/止血/连胜终结），长连胜/连败仍优先
+    w_st = standings.get(winner["abbr"]) or {}
+    l_st = standings.get(loser["abbr"]) or {}
+    extreme = ""
+    if (l_st.get("seed") or 0) >= 14 and l_st.get("record"):
+        extreme = (f"{loser['cn']}跌至"
+                   f"{l_st['record'].replace('-', '胜')}负")
+    elif w_st.get("seed") == 1 and w_st.get("conf"):
+        extreme = f"{winner['cn']}稳坐{w_st['conf']}第一"
+    weak_bg = bg.endswith(("2连胜", "重回胜轨", "连胜终结")) \
+        or "止血并终结" in bg
+    if extreme and (not bg or weak_bg):
+        bits.append(extreme)
+    elif bg:
         bits.append(bg)
     return "，".join(bits) + "。"
+
+def clean_cn_body(text):
+    """中文标题转正文清洗：去 & 符号、标题党感叹前缀、记者前缀改
+    「据X报道，」。loomy 条目是改写句，我们模板直接用标题，
+    至少不把「很伤！…&…」原样上版。"""
+    t = (text or "").replace("&", "、").replace("＆", "、")
+    t = re.sub(r"^[^，。：！!]{1,6}[！!]\s*", "", t)
+    t = re.sub(r"^(Stein|Amick|Shams|Woj|队记|名记)[:：]\s*",
+               r"据\1报道，", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
+
 
 def template_narrative(report_date, data):
     """数据驱动的中文叙述（无 LLM 时的默认内容）。
@@ -2681,30 +2725,42 @@ def template_narrative(report_date, data):
             sec2_head += f"，{triples[0]['name']}砍下三双"
         # 3-4 人叙事段落：全面数据（得分/篮板/助攻）+ 三双/准三双点评，
         # 不再是得分榜复述；其余人选一句带过，篇幅与原来接近。
-        paras = []
-        heroes = scorers[:6]
-        # 每人带所在比赛比分作语境，动词轮换，不再「同样抢眼」x3
-        # （2026-12-21 模板 sec2 与 loomy 密排叙述的明显差距）
+        # 一整段密排（loomy 卡02 原文：一段覆盖约 10 人，先胜方
+        # 叙事、再「遗憾的一方同样抢眼」转折，比分只在该场首现；
+        # 旧版两段+每人括号比分，读起来像数据表）
+        winner_cns = {g["away"]["cn"] if g["away"]["winner"]
+                      else g["home"]["cn"] for g in finals
+                      if g["away"]["winner"] or g["home"]["winner"]}
         verbs = ["砍下", "交出", "拿下", "贡献", "得到", "轰下"]
-        hero_bits = []
-        for i, s in enumerate(heroes):
-            line = stat_line_cn(s)
-            tag = ("，三双到手" if s.get("triple_double")
-                   else "，准三双" if s.get("near_triple") else "")
-            game_ctx = f"（{s['game']}）" if s.get("game") else ""
+        seen_games = set()
+        def hero_bit(i, sc):
+            line = stat_line_cn(sc)
+            tag = ("，三双到手" if sc.get("triple_double")
+                   else "，准三双" if sc.get("near_triple") else "")
+            ctx = ""
+            if sc.get("game") and sc["game"] not in seen_games:
+                seen_games.add(sc["game"])
+                ctx = f"（{sc['game']}）"
             if i == 0:
-                hero_bits.append(f"当晚最高分属于{s['team']}的{s['name']}，"
-                                 f"{verbs[i]}{line}{tag}{game_ctx}")
+                return (f"当晚最高分属于{sc['team']}的{sc['name']}，"
+                        f"{verbs[0]}{line}{tag}{ctx}")
+            return (f"{sc['team']}的{sc['name']}"
+                    f"{verbs[i % len(verbs)]}{line}{tag}{ctx}")
+        heroes = scorers[:8]
+        win_heroes = [x for x in heroes if x["team"] in winner_cns]
+        lose_heroes = [x for x in heroes if x["team"] not in winner_cns]
+        ordered = win_heroes + lose_heroes if win_heroes else heroes
+        bits, idx = [], 0
+        for sc in ordered:
+            if lose_heroes and sc is lose_heroes[0] and win_heroes:
+                bits.append("遗憾的一方同样抢眼：" + hero_bit(idx, sc))
             else:
-                hero_bits.append(f"{s['team']}的{s['name']}{verbs[i % len(verbs)]}"
-                                 f"{line}{tag}{game_ctx}")
-        paras.append("；".join(hero_bits) + "。"
-                     + (f"全晚共有{len(forty)}人得分达到40分。" if forty
-                        else "当晚没有40分以上的个人表演，亮点更多在全面性上。"))
-        if len(scorers) > 6:
-            rest = "；".join(f"{s['name']}（{s['team']}）{stat_line_cn(s)}"
-                             for s in scorers[6:])
-            paras.append(f"其他球队的当家表现：{rest}。")
+                bits.append(hero_bit(idx, sc))
+            idx += 1
+        para = "；".join(bits) + "。"
+        if forty:
+            para += f"全晚共有{len(forty)}人得分达到40分。"
+        paras = [para]
     elif n == 0 and star_news:
         star_in_sec2 = star_news[:4]
         sec2_head = "无比赛日，球星场外动态先看"
@@ -2725,6 +2781,7 @@ def template_narrative(report_date, data):
         「据新浪体育报道：…（来源：新浪体育）」每条重复一遍。"""
         body = re.sub(r"^(据\s*[^，。：]{2,12}报道[，：:]|ESPN 报道了)",
                       "", item["summary_cn"])
+        body = clean_cn_body(body)
         body = re.sub(r"[\U0001F000-\U0001FAFF☀-➿️]", "", body).strip()
         source = item.get("source") or "ESPN"
         subhead = item.get("subhead") or "联盟动态"
@@ -2742,8 +2799,14 @@ def template_narrative(report_date, data):
     star_fill = [s for s in star_news if s not in star_in_sec2]
     pool += [(s.get("score", 30), f"球星·{s['label']}", s)
              for s in star_fill]
+    # 日常表态降权（主帅夸球员/球员谈对手，loomy 不收这类弱条）
+    pool = [(sc - 18 if re.search(r"主帅[:：]|谈[^，。]{0,12}[:：]",
+                                  it.get("headline", ""))
+             and not re.search(r"交易|伤|合同|签约", it.get("headline", ""))
+             else sc, lb, it) for sc, lb, it in pool]
     pool.sort(key=lambda x: -x[0])
-    target = 6 if n >= 5 else 8
+    # loomy 忙日 5 条全是重要动态；我们旧版 6+伤病=7 条混入弱条
+    target = 5 if n >= 8 else 6 if n >= 5 else 8
     seen_who, seen_cluster = set(), set()
     for _score, label, item in pool:
         if len(sec3_items) >= target:
@@ -2773,7 +2836,8 @@ def template_narrative(report_date, data):
             sec3_items.append(structured("话题", s))
     # 伤病只列重大球星伤病（已由 major_injuries 过滤，最多 2 条），
     # 不罗列普通伤病名单、不写溢出说明。
-    inj_cap = max(0, min(budget["injuries"], 13 - len(sec3_items)))
+    inj_cap = max(0, min(budget["injuries"],
+                         (6 if n >= 5 else 13) - len(sec3_items)))
     if injuries:
         # 已有该球星伤情新闻条时不再重复伤病名单条（恩比德两条并存）
         fresh_inj = [i for i in injuries
@@ -2832,9 +2896,24 @@ def template_narrative(report_date, data):
         # 语境段；全无消息时整块省略的规则不变（has_chinese 已判定）
         sec4_paras = [f"【NBA 赛场】{yang}"]
         for i in chinese_players:
+            # 杨瀚森待命语境段已交代未出场/下一场，同一信息的战报
+            # 标题条不再重复（旧版待命段+「开拓者力克黄蜂杨瀚森
+            # 未登场」两条并存）；主帅/本人表态条保留，是新信息
+            if (i["player"] == "杨瀚森" and not yang_has_news
+                    and re.search(r"未登场|未出场|战报|力克|不敌|击败",
+                                  i.get("headline", ""))
+                    and not re.search(r"谈|主帅|诺里|表态",
+                                      i.get("headline", ""))):
+                continue
+            body = i["summary_cn"]
+            m_src = re.match(r"^(据[^，。：]{2,12}报道[，：:])\s*(.*)$", body)
+            if m_src:
+                body = m_src.group(1) + clean_cn_body(m_src.group(2))
+            else:
+                body = clean_cn_body(body)
             sec4_paras.append(
                 f"【{chinese_group(i['league'], i.get('headline', '') + i['summary_cn'])}】"
-                f"{i['summary_cn']}")
+                f"{body}")
         # 篇幅分级（借鉴 loomy）：杨瀚森合计 2-3 句，排名背景并入
         # 杨瀚森段作一句，不再单独成段；女篮/其他每段 ≤2 句。
         por = standing_phrase(standings, BLAZERS_ABBR) if yang_has_news else ""
@@ -2849,9 +2928,23 @@ def template_narrative(report_date, data):
     # 没有维持编辑一句话短评（带具体比赛/人物，不套话、不冒充原话）。
     # 模板模式只直接用中文引语（英文引语留给 LLM 忠实翻译）。
     topic_used = topic_news[:budget["topic"]]
-    real_quote = next((q for q in (data.get("quotes") or [])
-                       if q.get("lang") == "zh"
-                       and len(q.get("quote", "")) <= 75), None)
+    zh_quotes = [q for q in (data.get("quotes") or [])
+                 if q.get("lang") == "zh" and len(q.get("quote", "")) <= 75]
+    # 引语作标题，优先短而有力的一条（loomy 标题一句；旧版选到
+    # 50+ 字长句作标题，占两行还抓不住重点）
+    # 只在与当日比赛同等相关的引语里挑短的，避免短但无关的
+    # 引语上标题（实测「他捂着的是哪个膝盖」挤掉字母哥相关引语）
+    _rel = {g[s_]["cn"] for g in finals for s_ in ("away", "home")}
+    _rel |= {x["name"] for x in scorers}
+    def _hits(q):
+        return sum(1 for k in _rel if k and k in q["quote"])
+    real_quote = None
+    if zh_quotes:
+        top_hits = _hits(zh_quotes[0])
+        real_quote = (next((q for q in zh_quotes[:3]
+                            if len(q["quote"]) <= 42
+                            and _hits(q) >= top_hits), None)
+                      or zh_quotes[0])
     if real_quote:
         # loomy 式版式：引语作标题，背景段交代对阵/事件语境，
         # 署名收尾；背景只用当日真实比分/数据，不编造过程
@@ -2860,8 +2953,10 @@ def template_narrative(report_date, data):
                              data.get("scorers") or [],
                              real_quote.get("thread", ""))
         if bg:
+            lights = (f"，这条评论拿到{real_quote['lights']}亮"
+                      if real_quote.get("lights") else "")
             sec5_para = (f"{bg}。{real_quote['author']}在"
-                         f"{real_quote['source']}留下这句点评"
+                         f"{real_quote['source']}留下这句点评{lights}"
                          f"（来源：{real_quote['source']}，真实抓取的公开引述）。")
         elif real_quote.get("thread"):
             sec5_para = (f"这条评论出自{real_quote['source']}热帖"
@@ -2914,17 +3009,27 @@ def template_narrative(report_date, data):
                      f"主场迎{focus['away']['cn']}")
         # 分析条（学 loomy 结构）：焦点战 / 二番战 / 连胜与连败 /
         # 全美直播，数据现成才写，抓不到不编（CCTV5 不写）。
+        # 分析条学 loomy 三条整合：焦点战（含转播）/ 连胜与止颓
+        # （对阵配对、双边势头、带开球时间）/ 腾讯或二番战。
+        # 旧版焦点/连胜/全美/腾讯四条并列，信息碎且重复。
         sec6_bullets = []
         focus_bits = []
-        for s in (focus["away"], focus["home"]):
-            phrase = standing_phrase(standings, s["abbr"])
+        for s_ in (focus["away"], focus["home"]):
+            phrase = standing_phrase(standings, s_["abbr"])
             if phrase:
-                focus_bits.append(f"{s['cn']}目前{phrase}")
+                focus_bits.append(f"{s_['cn']}目前{phrase}")
+        tv_bits = []
+        if focus.get("national_tv"):
+            tv_bits.append("/".join(focus["national_tv"]) + "全美直播")
+        if "腾讯视频" in (focus.get("cn_tv") or []):
+            tv_bits.append("腾讯视频直播")
         if focus_bits:
             sec6_bullets.append(
-                f"焦点战：{focus['away']['cn']}客场挑战{focus['home']['cn']}，"
-                + "；".join(focus_bits) + f"，{beijing_tipoff(focus)}。")
-        # 二番战：预告对阵与本比赛日对阵相同（主客互换也算），附上场比分
+                f"焦点战：{beijing_tipoff(focus)}，"
+                f"{focus['away']['cn']}客场挑战{focus['home']['cn']}"
+                + (f"（{'、'.join(tv_bits)}）" if tv_bits else "")
+                + "，" + "；".join(focus_bits) + "。")
+        # 二番战：预告对阵与本比赛日对阵相同（主客互换也算）
         final_pairs = {frozenset((g["away"]["abbr"], g["home"]["abbr"])): g
                        for g in finals}
         rematches = []
@@ -2935,54 +3040,78 @@ def template_narrative(report_date, data):
                 rematches.append(
                     f"{g['away']['cn']}与{g['home']['cn']}两天内二番战，"
                     f"上一场{game_line(prev)}")
-        if rematches:
-            sec6_bullets.append("二番战：" + "；".join(rematches[:2]) + "。")
-        # 连胜与止血：按对阵配对写（谁打谁），不再罗列球队名单
-        # （loomy「4连胜的湖人坐镇主场迎步行者」式，旧版只有名单）
+        # 连胜与止颓：按对阵配对，双边势头都写（≥2 即写，
+        # loomy「4连胜太阳遇到2连败森林狼」），带开球时间
         matchup_bits = []
-        for g in sorted(upcoming, key=lambda gg: -max(
+        for g in sorted(upcoming, key=lambda gg: -sum(
                 abs((standings.get(x["abbr"]) or {}).get("streak_n", 0))
                 for x in (gg["away"], gg["home"]))):
             if g is focus:
                 continue
             notes = []
-            for s in (g["away"], g["home"]):
-                sn = (standings.get(s["abbr"]) or {}).get("streak_n", 0)
-                if sn >= 3:
-                    notes.append(f"{sn}连胜的{s['cn']}")
-                elif sn <= -3:
-                    notes.append(f"{-sn}连败的{s['cn']}")
-            if notes:
+            for s_ in (g["away"], g["home"]):
+                sn = (standings.get(s_["abbr"]) or {}).get("streak_n", 0)
+                if sn >= 2:
+                    notes.append(f"{sn}连胜的{s_['cn']}")
+                elif sn <= -2:
+                    notes.append(f"{-sn}连败的{s_['cn']}")
+            if notes and max(abs((standings.get(x["abbr"]) or {})
+                                 .get("streak_n", 0))
+                             for x in (g["away"], g["home"])) >= 3:
+                tm = re.search(r"(\d{2}:\d{2})", beijing_tipoff(g))
                 matchup_bits.append(
-                    f"{g['away']['cn']} @ {g['home']['cn']}"
-                    f"（{'、'.join(notes)}）")
+                    f"{tm.group(1) if tm else ''} {g['away']['cn']} vs "
+                    f"{g['home']['cn']}，{'遇到'.join(notes)}"
+                    if len(notes) == 2 else
+                    f"{tm.group(1) if tm else ''} {g['away']['cn']} vs "
+                    f"{g['home']['cn']}，{notes[0]}"
+                    + ("坐镇主场" if notes[0].endswith(g["home"]["cn"])
+                       else "客场出战"))
         if matchup_bits:
-            sec6_bullets.append("连胜与止血：" + "；".join(matchup_bits[:3]) + "。")
-        # 全美直播（ESPN broadcasts 字段，抓不到就不写）
-        national = [g for g in upcoming if g.get("national_tv")]
-        if national:
-            sec6_bullets.append(
-                "全美直播：" + "；".join(
-                    f"{g['away']['cn']} @ {g['home']['cn']}"
-                    f"（{'/'.join(g['national_tv'])}）"
-                    for g in national[:3]) + "。")
-        # 腾讯直播（直播吧赛程标注，抓不到不写、不编）
-        tencent = [g for g in upcoming if "腾讯视频" in (g.get("cn_tv") or [])]
-        if tencent and len(sec6_bullets) < 4:
+            sec6_bullets.append("连胜与止颓：" + "；".join(matchup_bits[:3]) + "。")
+        if rematches and len(sec6_bullets) < 3:
+            sec6_bullets.append("二番战：" + "；".join(rematches[:2]) + "。")
+        # 腾讯直播（直播吧标注，抓不到不写）；焦点战已含的不重复
+        tencent = [g for g in upcoming if g is not focus
+                   and "腾讯视频" in (g.get("cn_tv") or [])
+                   and not any(g["away"]["cn"] in b and g["home"]["cn"] in b
+                               for b in matchup_bits)]
+        if tencent and len(sec6_bullets) < 3:
             bits = []
             for g in tencent[:3]:
                 tm = re.search(r"(\d{2}:\d{2})", beijing_tipoff(g))
+                a_st = standings.get(g["away"]["abbr"]) or {}
+                h_st = standings.get(g["home"]["abbr"]) or {}
+                ctx = ""
+                for s_, st in ((g["away"], a_st), (g["home"], h_st)):
+                    sn = st.get("streak_n", 0)
+                    if sn >= 3:
+                        ctx = f"，{sn}连胜的{s_['cn']}"
+                        break
+                    if sn <= -3:
+                        ctx = f"，{-sn}连败的{s_['cn']}"
+                        break
                 bits.append(f"{tm.group(1) if tm else ''} "
                             f"{g['away']['cn']} vs {g['home']['cn']}"
-                            "（腾讯视频直播）")
+                            f"（腾讯视频）{ctx}")
             sec6_bullets.append("腾讯直播：" + "；".join(bits) + "。")
+        # 全美直播非焦点场次并入焦点条尾，不单独成条
+        national = [g for g in upcoming if g is not focus
+                    and g.get("national_tv")]
+        if national and sec6_bullets:
+            sec6_bullets[0] = sec6_bullets[0].rstrip("。") + (
+                "；全美直播还有" + "、".join(
+                    f"{g['away']['cn']} @ {g['home']['cn']}"
+                    f"（{'/'.join(g['national_tv'])}）"
+                    for g in national[:2]) + "。")
         yang_next = next((g for g in upcoming
-                          if BLAZERS_ABBR in (g["home"]["abbr"], g["away"]["abbr"])), None)
-        if yang_next and len(sec6_bullets) < 4:
+                          if BLAZERS_ABBR in (g["home"]["abbr"],
+                                              g["away"]["abbr"])), None)
+        if yang_next and len(sec6_bullets) < 3:
             sec6_bullets.append(
-                f"开拓者赛程：{yang_next['away']['cn']} @ {yang_next['home']['cn']}，"
-                f"{beijing_tipoff(yang_next)}。")
-        sec6_bullets = sec6_bullets[:4]
+                f"开拓者赛程：{yang_next['away']['cn']} @ "
+                f"{yang_next['home']['cn']}，{beijing_tipoff(yang_next)}。")
+        sec6_bullets = sec6_bullets[:3]
         sec6_para = (" ".join(sec6_bullets)
                      if sec6_bullets else "具体对阵与北京时间开球时间见下。")
     else:
@@ -3109,7 +3238,7 @@ def llm_narrative(report_date, data, fallback):
         "常用译名（如 Tyrese Maxey 写马克西、Joel Embiid 写恩比德、"
         "Jamal Murray 写贾马尔·穆雷、Giannis Antetokounmpo 写字母哥），"
         "不确定的用音译，不要保留英文原名；一句话总结、板块标题、正文"
-        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时写本场，false 时写 yang_hansen 里的待命/下一场语境一句）和 chinese_players 里的中国球员（WNBA/NCAA/G League/美高等；headline 为中文时是直播吧/虎扑/新浪体育新闻标题，按标题内容转述并标明来源，如「据新浪体育报道」；为英文时是 ESPN 新闻，翻译转述），只写给定资讯、不要编造标题之外的细节；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病；⑤sec3 联盟资讯是精选的重要球队动态+球星动态（team_news 球队条以[球队·官宣]/[球队·传闻]开头、star_news 球星条以[球星·官宣]/[球星·传闻]开头、trades 交易只是其中一部分以[官宣]/[传闻]开头且最多 3 条），sec3_headline 不要用「交易传闻」「交易市场」类标题，只选重要的、宁缺毋滥，官宣/传闻标注保留。⑥板块小标题必须编辑化：sec1/sec2/sec3/sec4/sec6_headline 都要写成「人物+事件」式编辑标题，如「马克西压哨止血，老鹰19分逆转掘金」「31分的马克西、32分的沃克，和写进失误栏的那记三双」，严禁「今日赛况」「球星动态」「交易传闻」「伤病情况」「明日赛程」这类通用词标题。⑦sec2 写 3-4 人的叙事段落（不是得分榜复述）：用 top_scorers 的全面数据（points/rebounds/assists，null 的项不要写），triple_double 为 true 的写三双、near_triple 为 true 的写准三双，没有三双数据不要硬写三双；不要把多人写成「今日得分王」，得分王只有 points 最高那一个。⑧sec3 每条统一结构「[标签] 小标题：内容（来源：X）」，X 用条目 source 字段（ESPN/新浪体育等）；优先选用中文源（新浪体育/直播吧/虎扑）条目，ESPN 英文条目只补位且必须把小标题和内容全部翻译成中文，严禁把英文 headline 原样抄成小标题、严禁保留英文人名（Mike Brown 写迈克·布朗）；headline 为中文时按标题转述、为英文时翻译转述，小标题是人物/球队+事件短语；sec3 条数尽量用满 filler_budget，不要只写一两条；只写场外动态，严禁把赛后战报（战胜/险胜/准三双帮助某队等）写进 sec3。⑨sec4_paras 每段以【NBA 赛场】/【WNBA · 海外女篮】/【WNBL · 海外女篮】/【NCAA · G League】/【CBA · 国内联赛】等分组前缀开头，按条目实际联赛语境归组（CBA 语境不要放 NCAA · 校园与青年赛场，WNBL 条目标 WNBL），每段必须带来源标注（据X报道或（来源：X），X 用条目 source 字段，杨瀚森条目标 ESPN比赛数据）；篇幅分级：杨瀚森相关合计 2-3 句，WNBA/海外女篮每段 1-2 句只报核心数据与纪录（得分/篮板/对阵结果）不展开过程细节，其他中国球员每段不超过 2 句，杨瀚森不用彩色高亮式夸张表述。⑩sec5：real_quotes 非空时必须用其中一条真实引语（中文原样引用、英文忠实翻译），sec5_quote 用引号体作标题、sec5_para 写背景段（2-3 句：先交代引语涉及的当日对阵比分/事件语境，只用 finals/top_scorers 数据，再以「作者在X留下这句（来源：X，真实抓取的公开引述）」收尾），不得改写引语内容、不得换作者、不得编造背景细节；real_quotes 为空时 sec5 是「编辑一句话」短评，同样标题+背景段式，必须带具体比赛或人物，严禁「精彩纷呈」「表现出色」等套话，绝不编造大V/球迷引语或署名。⑪sec6 除赛程外给 sec6_bullets 分析条（2-4 条字符串）：焦点战（带排名/连胜）、二番战（upcoming 对阵与 finals 对阵相同才写，附上一场比分）、连胜与连败、全美直播（只写 upcoming 里 national_tv 非空的场次，不要写 CCTV5）、腾讯直播（只写 upcoming 里 cn_tv 含腾讯视频的场次，标注「腾讯视频直播」，cn_tv 为空的场次严禁写腾讯）。文风像体育报纸：密排、叙述段落、每板块先一句话"
+        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时写本场，false 时写 yang_hansen 里的待命/下一场语境一句）和 chinese_players 里的中国球员（WNBA/NCAA/G League/美高等；headline 为中文时是直播吧/虎扑/新浪体育新闻标题，按标题内容转述并标明来源，如「据新浪体育报道」；为英文时是 ESPN 新闻，翻译转述），只写给定资讯、不要编造标题之外的细节；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 忙日（games_count≥8）5 条左右、最多 6 条，少比赛日才放宽到 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病；⑤sec3 联盟资讯是精选的重要球队动态+球星动态（team_news 球队条以[球队·官宣]/[球队·传闻]开头、star_news 球星条以[球星·官宣]/[球星·传闻]开头、trades 交易只是其中一部分以[官宣]/[传闻]开头且最多 3 条），sec3_headline 不要用「交易传闻」「交易市场」类标题，只选重要的、宁缺毋滥，官宣/传闻标注保留。⑥板块小标题必须编辑化：sec1/sec2/sec3/sec4/sec6_headline 都要写成「人物+事件」式编辑标题，如「马克西压哨止血，老鹰19分逆转掘金」「31分的马克西、32分的沃克，和写进失误栏的那记三双」，严禁「今日赛况」「球星动态」「交易传闻」「伤病情况」「明日赛程」这类通用词标题。⑦sec2 写一整段密排叙事（不是得分榜复述、不要拆成多段）：先胜方球星、再用「遗憾的一方同样抢眼」转折写输球方高分，比分只在该场首次出现时写，盖帽/抢断≥3 时写进数据行：用 top_scorers 的全面数据（points/rebounds/assists，null 的项不要写），triple_double 为 true 的写三双、near_triple 为 true 的写准三双，没有三双数据不要硬写三双；不要把多人写成「今日得分王」，得分王只有 points 最高那一个。⑧sec3 每条统一结构「[标签] 小标题：内容（来源：X）」，X 用条目 source 字段（ESPN/新浪体育等）；优先选用中文源（新浪体育/直播吧/虎扑）条目，ESPN 英文条目只补位且必须把小标题和内容全部翻译成中文，严禁把英文 headline 原样抄成小标题、严禁保留英文人名（Mike Brown 写迈克·布朗）；headline 为中文时按标题转述、为英文时翻译转述，小标题是人物/球队+事件短语；sec3 条数尽量用满 filler_budget，不要只写一两条；只写场外动态，严禁把赛后战报（战胜/险胜/准三双帮助某队等）写进 sec3。⑨sec4_paras 每段以【NBA 赛场】/【WNBA · 海外女篮】/【WNBL · 海外女篮】/【NCAA · G League】/【CBA · 国内联赛】等分组前缀开头，按条目实际联赛语境归组（CBA 语境不要放 NCAA · 校园与青年赛场，WNBL 条目标 WNBL），每段必须带来源标注（据X报道或（来源：X），X 用条目 source 字段，杨瀚森条目标 ESPN比赛数据）；篇幅分级：杨瀚森相关合计 2-3 句，WNBA/海外女篮每段 1-2 句只报核心数据与纪录（得分/篮板/对阵结果）不展开过程细节，其他中国球员每段不超过 2 句，杨瀚森不用彩色高亮式夸张表述。⑩sec5：real_quotes 非空时必须用其中一条真实引语（中文原样引用、英文忠实翻译），sec5_quote 用引号体作标题、sec5_para 写背景段（2-3 句：先交代引语涉及的当日对阵比分/事件语境，只用 finals/top_scorers 数据，再以「作者在X留下这句（来源：X，真实抓取的公开引述）」收尾），不得改写引语内容、不得换作者、不得编造背景细节；real_quotes 为空时 sec5 是「编辑一句话」短评，同样标题+背景段式，必须带具体比赛或人物，严禁「精彩纷呈」「表现出色」等套话，绝不编造大V/球迷引语或署名。⑪sec6 除赛程外给 sec6_bullets 分析条（3 条字符串）：焦点战（带开球时间、排名/连胜，转播标注并入本条：national_tv 写全美直播、cn_tv 含腾讯视频写腾讯视频直播，cn_tv 为空严禁写腾讯，不要写 CCTV5）、连胜与止颓（按对阵配对、双边势头都写、带开球时间）、腾讯直播或二番战（upcoming 对阵与 finals 相同才写二番战并附上一场比分）。文风像体育报纸：密排、叙述段落、每板块先一句话"
         "小标题再正文。只返回 JSON，不要解释，字段如下："
         "summary（一句话总结）, sec1_headline, sec1_intro（一段）, "
         "game_notes（与 finals 等长的字符串数组，每场1-2句点评）, "
@@ -3117,7 +3246,7 @@ def llm_narrative(report_date, data, fallback):
         "sec3_items（字符串数组，每条以[官宣]/[传闻]/[球队·官宣]/[球队·传闻]/[球星·官宣]/[球星·传闻]/[伤病]/[话题]开头）, "
         "sec4_headline, sec4_paras（字符串数组，每段带【分组】前缀）, "
         "sec5_quote（带中文引号的编辑一句话）, sec5_para, sec6_headline, "
-        "sec6_para, sec6_bullets（分析条字符串数组，2-4条）。\n"
+        "sec6_para, sec6_bullets（分析条字符串数组，3条）。\n"
         + json.dumps(payload_data, ensure_ascii=False)
     )
     try:
@@ -3491,7 +3620,9 @@ WEEKDAY_SHORT = ["周一", "周二", "周三", "周四", "周五", "周六", "�
 def rich(text):
     """转义后把关键数字/连胜短语加粗（样本 g-note 里的 <b> 红色强调）。"""
     out = esc(text)
-    out = re.sub(r"(\d+\s*分|\d+连胜|\d+连败|险胜|大胜|狂胜)",
+    # loomy 每场注记至多一处红色强调（连胜/逆转等故事词）；旧版
+    # 每个「X分」都加粗，一场 3-4 处红字反而没重点（HTML 原文对比）
+    out = re.sub(r"(\d+连胜|\d+连败|险胜|狂胜|三双)",
                  r"<b>\1</b>", out)
     return out
 
@@ -3570,8 +3701,12 @@ def build_html(report_date, data, nar):
         body += f'<div class="c-body">{esc(para)}</div>'
     body += ('<div class="c-divider"></div>'
              '<div class="c-src">ESPN 技术统计、得分王数据与球星资讯报道</div>')
-    parts.append(card(next_num(), "球星表现 · 一人之夜" if finals else "球星动态 · 场外速览",
-                      body, blue=True))
+    # 标签与内容相符：40+ 独秀才「一人之夜」，群星夜用「今日群星」
+    _top_pts = max((x.get("points") or 0)
+                   for x in (data.get("scorers") or [{}]))
+    sec2_tag = ("球星表现 · 一人之夜" if _top_pts >= 40
+                else "球星表现 · 今日群星") if finals else "球星动态 · 场外速览"
+    parts.append(card(next_num(), sec2_tag, body, blue=True))
 
     # 联盟资讯（红签）：标题 + 红点列表，官宣/传闻/伤病/球星/话题加粗前缀
     body = f'<div class="c-title">{esc(nar["sec3_headline"])}</div><ul class="c-list">'
@@ -3709,7 +3844,7 @@ def build_text(report_date, data, nar, link):
     lines += [nar["sec1_headline"], nar["sec1_intro"]]
     for g, note in zip(data["finals"], nar["game_notes"]):
         lines.append(f"- {game_line(g)}。{note}")
-    head("球星表现 · 一人之夜" if data["finals"] else "球星动态 · 场外速览")
+    head("球星表现 · 今日群星" if data["finals"] else "球星动态 · 场外速览")
     lines.append(nar["sec2_headline"])
     lines += nar["sec2_paras"]
     for i, s in enumerate(data["scorers"], 1):

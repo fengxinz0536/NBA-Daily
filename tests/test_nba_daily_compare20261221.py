@@ -182,7 +182,7 @@ class TestTemplateNarrative(unittest.TestCase):
         self.assertIn("凯尔特人9连胜", nar["sec1_headline"])
         self.assertIn("双双7连败", nar["sec1_headline"])
         self.assertIn("同砍35分", nar["sec2_headline"])
-        self.assertNotIn("同样抢眼", "".join(nar["sec2_paras"]))
+        self.assertLessEqual("".join(nar["sec2_paras"]).count("同样抢眼"), 1)  # 只作输方转折一次
         self.assertIn("杨瀚森待命", nar["sec4_headline"])
         self.assertIn("黄秋实30+10", nar["sec4_headline"])
         joined4 = "\n".join(nar["sec4_paras"])
