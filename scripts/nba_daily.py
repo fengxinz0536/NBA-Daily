@@ -20,7 +20,13 @@
    02 用得分/篮板/助攻全面数据写 3-4 人叙事（三双代码识别）、
    03 条目「小标题：内容（来源：X）」结构且过滤赛后战报、06 预告
    带焦点战/二番战/连胜连败/全美直播分析条、01 单场点评带止血/
-   连胜终结等背景句、04 按联赛分子标题。04 中国球员资讯源：ESPN
+   连胜终结等背景句、04 按联赛分子标题。借鉴 loomy 任务描述
+   （2026-12-21 用户批准）：ESPN 比分与虎扑结构化比分及直播吧/虎扑/
+   新浪标题比分交叉验证（不一致以多数一致为准，中文源抓不到以 ESPN
+   为准不阻塞出刊）；04 篇幅分级（杨瀚森 2-3 句、WNBA/海外女篮
+   1-2 句只报核心数据）；01 胜方队名加粗；出图后 DOM+像素自检
+   （尺寸/裁切/标题溢出/页脚完整），失败重试一次仍失败标红不假成功。
+   04 中国球员资讯源：ESPN
    WNBA boxscore/新闻 + 直播吧/虎扑/新浪体育中文新闻（中文名筛选近 72 小时
    标题，过滤社媒八卦类，标注来源，抓取失败静默回退）。
    内容为叙述段落：默认用数据驱动的模板生成；若配置了可选 Secrets
@@ -413,6 +419,144 @@ def fetch_results(report_date):
         "game_day": game_day, "finals": finals, "pending": pending,
         "stale_days": stale, "upcoming_day": upcoming_day, "upcoming": upcoming,
     }
+
+
+# ---------- 比分交叉验证（借鉴 loomy：三站互校，多数一致为准） ----------
+# ESPN 是主源；中文源投票：虎扑 NBA 页结构化比分（实测 2026-12-21：
+# nba.hupu.com 服务端渲染「12月21日 共N场比赛 … 奇才 102 篮网 105
+# 数据 奇才(客) 篮网(主)」，进行中场次带「第三节 剩X:XX」可排除）
+# + 直播吧/虎扑/新浪新闻标题里的「球队A比分-比分球队B」（如虎扑
+# [赛后]快船106-117热火）。直播吧根页/新浪 PC 页比分靠 JS 或为旧闻，
+# 不直抓比分，只用标题机会性投票。判定：某比分得票严格多于 ESPN
+# 比分得票（含 ESPN 自身 1 票）才采纳并改比分/胜负；1 对 1 不一致
+# 保留 ESPN 并日志报警；中文源全抓不到以 ESPN 为准，不阻塞出刊。
+_CN_TEAM_NAMES = sorted(set(TEAM_CN.values()), key=len, reverse=True)
+_CN_SCORE_TITLE_RE = re.compile(
+    r"(" + "|".join(map(re.escape, _CN_TEAM_NAMES)) + r")\s*(\d{2,3})\s*"
+    r"[-:：]\s*(\d{2,3})\s*(" + "|".join(map(re.escape, _CN_TEAM_NAMES)) + r")")
+
+
+def _score_votes_from_titles(titles):
+    """新闻标题里的比分 -> {frozenset(队名对): {队名: 得分}}。
+
+    标题比分顺序按「客-主」惯例，但投票按队名归属存，不依赖主客顺序，
+    与 ESPN 比对时逐队核对，避免主客写反误判。
+    """
+    votes = {}
+    for title, _when, _link in titles or []:
+        if re.search(r"半场|第一节|第二节|第三节|上半场|下半场", title):
+            continue  # 非终场比分不投票
+        for m in _CN_SCORE_TITLE_RE.finditer(title):
+            t1, s1, s2, t2 = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
+            if t1 == t2 or s1 == s2:
+                continue
+            votes[frozenset((t1, t2))] = {t1: s1, t2: s2}
+    return votes
+
+
+def _fetch_hupu_scores(report_date):
+    """虎扑 NBA 页当日结构化完赛比分。日期对不上/失败返回 {}。"""
+    resp = requests.get("https://nba.hupu.com/", headers=_CN_NEWS_UA,
+                        timeout=20)
+    resp.raise_for_status()
+    resp.encoding = "utf-8"
+    text = re.sub(r"<script.*?</script>|<style.*?</style>", " ",
+                  resp.text, flags=re.S)
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text))
+    m = re.search(r"(\d{1,2})月(\d{1,2})日\s*共\d+场比赛", text)
+    if not m or (int(m.group(1)), int(m.group(2))) != (
+            report_date.month, report_date.day):
+        log(f"虎扑比分日期与战报日{report_date}对不上，本期不参与互校")
+        return {}
+    votes = {}
+    team_alt = "|".join(map(re.escape, _CN_TEAM_NAMES))
+    # 「奇才 102 篮网 105 数据 奇才(客) 篮网(主)」后若跟节次/剩余时间
+    # 说明还在打（第三节 剩2:27），只收已完赛的
+    for g in re.finditer(
+            rf"({team_alt})\s+(\d{{2,3}})\s+({team_alt})\s+(\d{{2,3}})\s*数据\s*"
+            rf"\1\(客\)\s*\3\(主\)\s*(第[一二三四]节|加时|剩\s*\d+:\d+)?",
+            text):
+        if g.group(5):
+            continue
+        t1, s1, t2, s2 = g.group(1), int(g.group(2)), g.group(3), int(g.group(4))
+        if t1 != t2 and s1 != s2:
+            votes[frozenset((t1, t2))] = {t1: s1, t2: s2}
+    return votes
+
+
+def cross_check_scores(finals, report_date, stale_days=0):
+    """ESPN 比分与中文源互校，就地修正 finals 的比分/胜负。
+
+    返回互校摘要字符串（日志与数据源状态用）。任何中文源失败都静默
+    跳过该源；全部失败以 ESPN 为准。回退旧比赛日（stale）时中文源
+    当日比分对不上，跳过互校避免误改。
+    """
+    if not finals:
+        return "无完赛，跳过互校"
+    if stale_days:
+        log("赛果为回退旧比赛日，中文源当日比分对不上，跳过比分互校")
+        note_source("比分交叉验证", "回退旧比赛日，跳过（以ESPN为准）")
+        return "回退旧比赛日，跳过互校"
+    sources = []
+    try:
+        votes = _fetch_hupu_scores(report_date)
+        sources.append(("虎扑比分", votes))
+        log(f"虎扑结构化比分：{len(votes)} 场")
+    except Exception as e:  # noqa: BLE001
+        log(f"虎扑比分抓取失败，本期不参与互校: {e}")
+    for label, fn in (("直播吧标题", _fetch_zhibo8_titles),
+                      ("虎扑标题", _fetch_hupu_titles),
+                      ("新浪标题", _fetch_sina_titles)):
+        try:
+            votes = _score_votes_from_titles(fn())
+            sources.append((label, votes))
+            log(f"{label}比分投票：{len(votes)} 场")
+        except Exception as e:  # noqa: BLE001
+            log(f"{label}抓取失败，本期不参与互校: {e}")
+    if not any(v for _n, v in sources):
+        note_source("比分交叉验证", "中文源无可用比分，以ESPN为准")
+        return "中文源无可用比分，以ESPN为准"
+    checked = agreed = corrected = disputed = 0
+    for g in finals:
+        pair = frozenset((g["away"]["cn"], g["home"]["cn"]))
+        try:
+            espn = {g["away"]["cn"]: int(g["away"]["score"]),
+                    g["home"]["cn"]: int(g["home"]["score"])}
+        except (TypeError, ValueError):
+            continue
+        cn_votes = [(name, v[pair]) for name, v in sources if pair in v]
+        if not cn_votes:
+            continue
+        checked += 1
+        tally = {}
+        for _name, vote in cn_votes:
+            key = tuple(sorted(vote.items()))
+            tally[key] = tally.get(key, 0) + 1
+        espn_votes = 1 + tally.get(tuple(sorted(espn.items())), 0)
+        best_key, best_n = max(tally.items(), key=lambda kv: kv[1])
+        best = dict(best_key)
+        if best == espn:
+            agreed += 1
+            continue
+        if best_n > espn_votes:
+            # 多数一致（中文源共识压过 ESPN）：采纳并改胜负
+            log(f"比分互校修正 {game_line(g)} -> 中文源共识 {best}"
+                f"（{best_n} 票 vs ESPN {espn_votes} 票，"
+                f"来源 {[n for n, v in cn_votes if v == best]}）")
+            g["away"]["score"] = str(best[g["away"]["cn"]])
+            g["home"]["score"] = str(best[g["home"]["cn"]])
+            g["away"]["winner"] = best[g["away"]["cn"]] > best[g["home"]["cn"]]
+            g["home"]["winner"] = not g["away"]["winner"]
+            corrected += 1
+        else:
+            disputed += 1
+            log(f"警告：比分互校不一致 {game_line(g)}，中文源 "
+                f"{[(n, v) for n, v in cn_votes]} 未形成多数，保留 ESPN")
+    summary = (f"互校{checked}场，一致{agreed}，修正{corrected}，"
+               f"存疑保留ESPN{disputed}")
+    note_source("比分交叉验证", summary)
+    log(f"比分交叉验证：{summary}")
+    return summary
 
 
 def fetch_standings():
@@ -1068,6 +1212,64 @@ def normalize_sec4_paras(paras, data):
     order = {g: i for i, g in enumerate(SEC4_GROUPS)}
     out.sort(key=lambda p: order.get(
         re.match(r"【([^】]+)】", p).group(1), 99))
+    return out
+
+
+# 卡04 篇幅分级（借鉴 loomy）：杨瀚森 2-3 句；WNBA/海外女篮 1-2 句
+# 只报核心数据与纪录不展开过程；其他中国球员精简（≤2 句）。
+SEC4_WOMEN_GROUPS = ("WNBA · 海外女篮", "WNBL · 海外女篮",
+                     "女篮动态", "WCBA · 国内联赛")
+
+
+def _sentence_count(text):
+    """句数：按句末标点计，来源标注（来源：X）不计句。"""
+    t = re.sub(r"（来源：[^）]*）", "", text or "")
+    return len([s for s in re.split(r"[。！？!?]", t) if s.strip()])
+
+
+def _trim_sentences(text, max_sentences):
+    """截到最多 max_sentences 句，保留尾部来源标注。"""
+    m = re.search(r"（来源：[^）]*）\s*$", text or "")
+    suffix = m.group(0) if m else ""
+    body = (text[:m.start()] if m else text or "").strip()
+    parts = [s for s in re.split(r"(?<=[。！？!?])", body) if s.strip()]
+    if len(parts) <= max_sentences:
+        return text
+    return "".join(parts[:max_sentences]).rstrip() + suffix
+
+
+def sec4_length_ok(paras):
+    """卡04 篇幅分级校验：杨瀚森段 ≤3 句（全段合计），女篮/其他 ≤2 句/段。"""
+    yang_sentences = 0
+    for para in paras or []:
+        m = re.match(r"【([^】]+)】\s*(.*)", para, re.DOTALL)
+        group, body = (m.group(1), m.group(2)) if m else ("", para)
+        n = _sentence_count(body)
+        if "杨瀚森" in body:
+            yang_sentences += n
+            if yang_sentences > 3:
+                return False
+        elif group in SEC4_WOMEN_GROUPS or n > 2:
+            if n > 2:
+                return False
+    return True
+
+
+def trim_sec4_paras(paras):
+    """模板 sec4 篇幅分级截断：女篮/其他段 ≤2 句，杨瀚森段合计 ≤3 句。"""
+    out, yang_left = [], 3
+    for para in paras or []:
+        m = re.match(r"【([^】]+)】\s*(.*)", para, re.DOTALL)
+        if not m:
+            out.append(para)
+            continue
+        group, body = m.group(1), m.group(2)
+        if "杨瀚森" in body:
+            body = _trim_sentences(body, max(1, yang_left))
+            yang_left -= _sentence_count(body)
+        else:
+            body = _trim_sentences(body, 2)
+        out.append(f"【{group}】{body}")
     return out
 
 
@@ -2317,15 +2519,13 @@ def template_narrative(report_date, data):
             sec4_paras.append(
                 f"【{chinese_group(i['league'], i.get('headline', '') + i['summary_cn'])}】"
                 f"{i['summary_cn']}")
+        # 篇幅分级（借鉴 loomy）：杨瀚森合计 2-3 句，排名背景并入
+        # 杨瀚森段作一句，不再单独成段；女篮/其他每段 ≤2 句。
         por = standing_phrase(standings, BLAZERS_ABBR) if yang_has_news else ""
-        if por:
-            if "伤病名单" in yang or "扭伤" in yang or "缺阵" in yang:
-                sec4_paras.append(f"【NBA 赛场】开拓者目前{por}。杨瀚森先把伤养好，复出时间以球队"
-                                  "伤病报告为准，本板块只记录已确认的信息，不做猜测。")
-            else:
-                sec4_paras.append(f"【NBA 赛场】开拓者目前{por}。杨瀚森的出场时间仍取决于球队轮换安排，"
-                                  "本板块只记录已确认的比赛数据，不做猜测。")
-        sec4_paras = normalize_sec4_paras(sec4_paras, data)
+        if por and sec4_paras and _sentence_count(sec4_paras[0]) < 3:
+            sec4_paras[0] = (sec4_paras[0].rstrip("。")
+                             + f"，开拓者目前{por}。")
+        sec4_paras = trim_sec4_paras(normalize_sec4_paras(sec4_paras, data))
     else:
         sec4_head, sec4_paras = None, None
 
@@ -2554,7 +2754,7 @@ def llm_narrative(report_date, data, fallback):
         "常用译名（如 Tyrese Maxey 写马克西、Joel Embiid 写恩比德、"
         "Jamal Murray 写贾马尔·穆雷、Giannis Antetokounmpo 写字母哥），"
         "不确定的用音译，不要保留英文原名；一句话总结、板块标题、正文"
-        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时）和 chinese_players 里的中国球员（WNBA/NCAA/G League/美高等；headline 为中文时是直播吧/虎扑/新浪体育新闻标题，按标题内容转述并标明来源，如「据新浪体育报道」；为英文时是 ESPN 新闻，翻译转述），只写给定资讯、不要编造标题之外的细节；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病；⑤sec3 联盟资讯是精选的重要球队动态+球星动态（team_news 球队条以[球队·官宣]/[球队·传闻]开头、star_news 球星条以[球星·官宣]/[球星·传闻]开头、trades 交易只是其中一部分以[官宣]/[传闻]开头且最多 3 条），sec3_headline 不要用「交易传闻」「交易市场」类标题，只选重要的、宁缺毋滥，官宣/传闻标注保留。⑥板块小标题必须编辑化：sec1/sec2/sec3/sec4/sec6_headline 都要写成「人物+事件」式编辑标题，如「马克西压哨止血，老鹰19分逆转掘金」「31分的马克西、32分的沃克，和写进失误栏的那记三双」，严禁「今日赛况」「球星动态」「交易传闻」「伤病情况」「明日赛程」这类通用词标题。⑦sec2 写 3-4 人的叙事段落（不是得分榜复述）：用 top_scorers 的全面数据（points/rebounds/assists，null 的项不要写），triple_double 为 true 的写三双、near_triple 为 true 的写准三双，没有三双数据不要硬写三双；不要把多人写成「今日得分王」，得分王只有 points 最高那一个。⑧sec3 每条统一结构「[标签] 小标题：内容（来源：X）」，X 用条目 source 字段（ESPN/新浪体育等）；优先选用中文源（新浪体育/直播吧/虎扑）条目，ESPN 英文条目只补位且必须把小标题和内容全部翻译成中文，严禁把英文 headline 原样抄成小标题、严禁保留英文人名（Mike Brown 写迈克·布朗）；headline 为中文时按标题转述、为英文时翻译转述，小标题是人物/球队+事件短语；sec3 条数尽量用满 filler_budget，不要只写一两条；只写场外动态，严禁把赛后战报（战胜/险胜/准三双帮助某队等）写进 sec3。⑨sec4_paras 每段以【NBA 赛场】/【WNBA · 海外女篮】/【WNBL · 海外女篮】/【NCAA · G League】/【CBA · 国内联赛】等分组前缀开头，按条目实际联赛语境归组（CBA 语境不要放 NCAA·G League，WNBL 条目标 WNBL），每段必须带来源标注（据X报道或（来源：X），X 用条目 source 字段，杨瀚森条目标 ESPN比赛数据）。⑩sec5：real_quotes 非空时必须用其中一条真实引语（中文原样引用、英文忠实翻译），sec5_quote 用引号体、sec5_para 写「—— 作者（来源：X，真实抓取的公开引述）」，不得改写引语内容、不得换作者；real_quotes 为空时 sec5 是「编辑一句话」短评，必须带具体比赛或人物，严禁「精彩纷呈」「表现出色」等套话，绝不编造大V/球迷引语或署名。⑪sec6 除赛程外给 sec6_bullets 分析条（2-4 条字符串）：焦点战（带排名/连胜）、二番战（upcoming 对阵与 finals 对阵相同才写，附上一场比分）、连胜与连败、全美直播（只写 upcoming 里 national_tv 非空的场次，不要写 CCTV5）。文风像体育报纸：密排、叙述段落、每板块先一句话"
+        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时）和 chinese_players 里的中国球员（WNBA/NCAA/G League/美高等；headline 为中文时是直播吧/虎扑/新浪体育新闻标题，按标题内容转述并标明来源，如「据新浪体育报道」；为英文时是 ESPN 新闻，翻译转述），只写给定资讯、不要编造标题之外的细节；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病；⑤sec3 联盟资讯是精选的重要球队动态+球星动态（team_news 球队条以[球队·官宣]/[球队·传闻]开头、star_news 球星条以[球星·官宣]/[球星·传闻]开头、trades 交易只是其中一部分以[官宣]/[传闻]开头且最多 3 条），sec3_headline 不要用「交易传闻」「交易市场」类标题，只选重要的、宁缺毋滥，官宣/传闻标注保留。⑥板块小标题必须编辑化：sec1/sec2/sec3/sec4/sec6_headline 都要写成「人物+事件」式编辑标题，如「马克西压哨止血，老鹰19分逆转掘金」「31分的马克西、32分的沃克，和写进失误栏的那记三双」，严禁「今日赛况」「球星动态」「交易传闻」「伤病情况」「明日赛程」这类通用词标题。⑦sec2 写 3-4 人的叙事段落（不是得分榜复述）：用 top_scorers 的全面数据（points/rebounds/assists，null 的项不要写），triple_double 为 true 的写三双、near_triple 为 true 的写准三双，没有三双数据不要硬写三双；不要把多人写成「今日得分王」，得分王只有 points 最高那一个。⑧sec3 每条统一结构「[标签] 小标题：内容（来源：X）」，X 用条目 source 字段（ESPN/新浪体育等）；优先选用中文源（新浪体育/直播吧/虎扑）条目，ESPN 英文条目只补位且必须把小标题和内容全部翻译成中文，严禁把英文 headline 原样抄成小标题、严禁保留英文人名（Mike Brown 写迈克·布朗）；headline 为中文时按标题转述、为英文时翻译转述，小标题是人物/球队+事件短语；sec3 条数尽量用满 filler_budget，不要只写一两条；只写场外动态，严禁把赛后战报（战胜/险胜/准三双帮助某队等）写进 sec3。⑨sec4_paras 每段以【NBA 赛场】/【WNBA · 海外女篮】/【WNBL · 海外女篮】/【NCAA · G League】/【CBA · 国内联赛】等分组前缀开头，按条目实际联赛语境归组（CBA 语境不要放 NCAA·G League，WNBL 条目标 WNBL），每段必须带来源标注（据X报道或（来源：X），X 用条目 source 字段，杨瀚森条目标 ESPN比赛数据）；篇幅分级：杨瀚森相关合计 2-3 句，WNBA/海外女篮每段 1-2 句只报核心数据与纪录（得分/篮板/对阵结果）不展开过程细节，其他中国球员每段不超过 2 句，杨瀚森不用彩色高亮式夸张表述。⑩sec5：real_quotes 非空时必须用其中一条真实引语（中文原样引用、英文忠实翻译），sec5_quote 用引号体、sec5_para 写「—— 作者（来源：X，真实抓取的公开引述）」，不得改写引语内容、不得换作者；real_quotes 为空时 sec5 是「编辑一句话」短评，必须带具体比赛或人物，严禁「精彩纷呈」「表现出色」等套话，绝不编造大V/球迷引语或署名。⑪sec6 除赛程外给 sec6_bullets 分析条（2-4 条字符串）：焦点战（带排名/连胜）、二番战（upcoming 对阵与 finals 对阵相同才写，附上一场比分）、连胜与连败、全美直播（只写 upcoming 里 national_tv 非空的场次，不要写 CCTV5）。文风像体育报纸：密排、叙述段落、每板块先一句话"
         "小标题再正文。只返回 JSON，不要解释，字段如下："
         "summary（一句话总结）, sec1_headline, sec1_intro（一段）, "
         "game_notes（与 finals 等长的字符串数组，每场1-2句点评）, "
@@ -2685,6 +2885,13 @@ def llm_narrative(report_date, data, fallback):
             out["sec4_headline"] = fallback["sec4_headline"]
             out["sec4_paras"] = normalize_sec4_paras(
                 fallback["sec4_paras"] or [], data)
+    # sec4 篇幅分级校验：杨瀚森合计 >3 句或女篮/其他段 >2 句回退模板
+    if chinese_has_news(data) and out.get("sec4_paras") and not sec4_length_ok(
+            out["sec4_paras"]):
+        log("警告：LLM sec4 篇幅超分级上限（杨瀚森>3句或女篮/其他>2句），"
+            "回退模板 sec4。")
+        out["sec4_headline"] = fallback["sec4_headline"]
+        out["sec4_paras"] = fallback["sec4_paras"]
     if chinese_has_news(data) and out.get("sec4_paras") and any(
             english_heavy(p) for p in out["sec4_paras"]):
         log("警告：LLM sec4 含大段英文，回退模板 sec4。")
@@ -2867,7 +3074,8 @@ CSS = """
   .g-line .side.away { background:#1D428A; color:#DCE6FA; }
   .g-line .side.home { background:#C8102E; color:#FFE3E8; }
   .g-line .team { color:#B9C6E5; font-size:35px; font-weight:500; flex:0 1 auto; white-space:nowrap; }
-  .g-line .team.win { color:#FFFFFF; font-weight:700; }
+  /* 胜方队名加粗（借鉴 loomy，扫读更快）：800 字重 + 纯白，负方保持灰蓝 */
+  .g-line .team.win { color:#FFFFFF; font-weight:800; }
   .g-line .score {
     font-family:"Times New Roman",Georgia,serif;
     font-size:42px; font-weight:700; color:#FFFFFF; letter-spacing:0;
@@ -2989,7 +3197,7 @@ def build_html(report_date, data, nar):
     else:
         body += f'<div class="c-body">{esc(nar["sec1_intro"])}</div>'
         tag1 = "今日赛果 · 无比赛"
-    src1 = "ESPN 公开接口（比分与各队得分王交叉核对）"
+    src1 = "ESPN 公开接口，比分与虎扑/直播吧/新浪中文源交叉验证（多数一致为准）"
     if data["stale_days"]:
         gd = data["game_day"]
         src1 = (f"北京时间今天的比赛尚未打完，以下为最近一个比赛日"
@@ -3174,6 +3382,8 @@ def build_text(report_date, data, nar, link):
 def collect_data(report_date):
     result = fetch_results(report_date)
     finals, upcoming = result["finals"], result["upcoming"]
+    # 比分交叉验证须在球星榜/杨瀚森/叙述之前，修正后的比分全程一致
+    cross_check_scores(finals, report_date, result["stale_days"])
     scorers = top_scorers(finals)
     yang = fetch_yang_hansen(finals, upcoming, report_date)
     chinese_players = fetch_chinese_players(
@@ -3207,22 +3417,122 @@ def collect_data(report_date):
 
 # ---------- 渲染长图 ----------
 
+def _png_dimensions(png_path):
+    """读 PNG IHDR 宽高（不依赖 PIL）。"""
+    import struct
+    with open(png_path, "rb") as f:
+        head = f.read(24)
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return struct.unpack(">II", head[16:24])
+
+
+def _png_pixel_problems(png_path):
+    """像素自检（借鉴 loomy 绿边扫描）：纯绿哨兵像素、四边裁切迹象。
+
+    PIL 不可用时只做尺寸检查（requirements 已含 pillow，Actions 环境
+    有）；返回问题列表，空 = 通过。
+    """
+    problems = []
+    dims = _png_dimensions(png_path)
+    if not dims:
+        return ["PNG 文件头异常"]
+    width, height = dims
+    if width != 1920:  # 960px 海报 × device_scale_factor 2
+        problems.append(f"图片宽度 {width} != 1920")
+    if height < 2000:
+        problems.append(f"图片高度 {height} 过小，疑似截断")
+    try:
+        from PIL import Image
+    except ImportError:
+        log("PIL 不可用，出图自检跳过像素扫描（仅查尺寸）")
+        return problems
+    im = Image.open(png_path).convert("RGB")
+    # 纯绿哨兵像素扫描（旧版绿色底残留/裁切露出哨兵色即判失败）
+    small = im.resize((480, max(1, im.height * 480 // im.width)))
+    raw = small.tobytes()
+    green = sum(1 for i in range(0, len(raw) - 2, 3)
+                if raw[i + 1] > 200 and raw[i] < 80 and raw[i + 2] < 80)
+    if green:
+        problems.append(f"发现 {green} 个纯绿哨兵像素（缩放图）")
+    # 页脚完整：底部 240px（缩放前）内应有页脚文字的非底色像素，
+    # 且最底一行应为海报底色 #0A1226（没被裁切到文字中间）
+    bg = (10, 18, 38)
+    bottom = im.crop((0, max(0, im.height - 240), im.width, im.height))
+    raw = bottom.resize((480, 60)).tobytes()
+    non_bg = sum(1 for i in range(0, len(raw) - 2, 3)
+                 if sum(abs(raw[i + j] - bg[j]) for j in range(3)) > 60)
+    if non_bg < 50:
+        problems.append("底部区域无页脚文字像素，疑似页脚缺失/截断")
+    last_row = [im.getpixel((x, im.height - 1))
+                for x in range(0, im.width, 40)]
+    if any(sum(abs(a - b) for a, b in zip(px, bg)) > 60 for px in last_row):
+        problems.append("图片最底行非海报底色，疑似裁切到内容中间")
+    return problems
+
+
+def _dom_problems(page):
+    """DOM 自检：标题溢出、海报宽度、页脚位置。返回问题列表。"""
+    return page.evaluate("""() => {
+      const problems = [];
+      const poster = document.querySelector('.poster');
+      if (!poster) return ['找不到 .poster'];
+      if (Math.abs(poster.getBoundingClientRect().width - 960) > 1)
+        problems.push('海报宽度不是 960px: ' + poster.getBoundingClientRect().width);
+      document.querySelectorAll('.main-title,.c-title,.g-line,.tag')
+        .forEach(el => {
+          if (el.scrollWidth > el.clientWidth + 2)
+            problems.push('元素横向溢出: ' + el.className + ' '
+              + el.textContent.slice(0, 24));
+        });
+      const footer = document.querySelector('.footer');
+      if (!footer) problems.push('找不到页脚 .footer');
+      else {
+        const fr = footer.getBoundingClientRect();
+        const pr = poster.getBoundingClientRect();
+        if (fr.bottom > pr.bottom + 2) problems.push('页脚超出海报底部');
+        if (!footer.textContent.includes('出品日期'))
+          problems.push('页脚缺少出品日期');
+      }
+      if (document.documentElement.scrollWidth > 962)
+        problems.push('页面横向溢出: ' + document.documentElement.scrollWidth);
+      return problems;
+    }""")
+
+
 def render_png(html_path, png_path):
+    """渲染长图 + 出图自检（借鉴 loomy）。
+
+    自检：DOM 查标题溢出/海报宽度/页脚完整，像素查尺寸/绿边/底部
+    裁切。失败日志报警并重渲染一次，仍失败抛错标红，不假成功。
+    """
     from playwright.sync_api import sync_playwright
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        page = browser.new_page(
-            viewport={"width": 960, "height": 1200},
-            device_scale_factor=2,
-        )
-        page.goto(html_path.resolve().as_uri(), wait_until="networkidle")
-        page.screenshot(path=str(png_path), full_page=True)
-        browser.close()
-    size = png_path.stat().st_size
-    if size < 10_000:
-        raise RuntimeError(f"长图渲染异常：PNG 仅 {size} 字节，疑似空白/截断")
-    log(f"长图已生成：{png_path}（{size/1024:.0f} KB）")
+    last_problems = []
+    for attempt in (1, 2):
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(
+                viewport={"width": 960, "height": 1200},
+                device_scale_factor=2,
+            )
+            page.goto(html_path.resolve().as_uri(), wait_until="networkidle")
+            problems = _dom_problems(page)
+            page.screenshot(path=str(png_path), full_page=True)
+            browser.close()
+        size = png_path.stat().st_size
+        if size < 10_000:
+            problems.append(f"PNG 仅 {size} 字节，疑似空白/截断")
+        problems += _png_pixel_problems(png_path)
+        if not problems:
+            dims = _png_dimensions(png_path)
+            log(f"长图已生成并通过出图自检：{png_path}"
+                f"（{dims[0]}x{dims[1]}，{size/1024:.0f} KB）")
+            return
+        last_problems = problems
+        log(f"警告：出图自检第 {attempt} 次未通过：{problems}"
+            + ("，重渲染一次" if attempt == 1 else ""))
+    raise RuntimeError(f"长图出图自检两次未通过，不假成功：{last_problems}")
 
 
 def make_push_image(png_path, push_path):
