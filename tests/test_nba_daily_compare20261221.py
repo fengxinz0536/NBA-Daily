@@ -95,7 +95,7 @@ class TestSec4Tracking(unittest.TestCase):
             "日本B联赛", "黄秋实B联赛17投11中得到30分10板"), "海外联赛")
         self.assertEqual(nd.chinese_group(
             "NCAA俄勒冈大学", "林葳替补出场得到11分帮助球队战胜波特兰州立大学"),
-            "NCAA · G League")
+            "NCAA · 校园与青年赛场")
 
     def test_halftime_recap_filtered_and_emoji_stripped(self):
         now = datetime.now(timezone.utc)
@@ -187,7 +187,7 @@ class TestTemplateNarrative(unittest.TestCase):
         self.assertIn("黄秋实30+10", nar["sec4_headline"])
         joined4 = "\n".join(nar["sec4_paras"])
         self.assertIn("【海外联赛】", joined4)
-        self.assertIn("【NCAA · G League】", joined4)
+        self.assertIn("【NCAA · 校园与青年赛场】", joined4)
         self.assertIn("下一场", joined4)
         self.assertIn("湖人主场迎步行者", nar["sec6_headline"])
 

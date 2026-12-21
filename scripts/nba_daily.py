@@ -621,6 +621,79 @@ def beijing_tipoff(g):
     return g["detail"]
 
 
+# ---------- 国内转播标注（腾讯直播，借鉴 loomy 06） ----------
+# 实测（2026-12-21）：直播吧根页 www.zhibo8.com 服务端渲染近几日
+# 赛程，每场 <li label="湖人,步行者,NBA,..." data-time="2026-12-22
+# 11:00"> 带转播标注锚文本（腾讯视频/CCTV5/劲爆体育/互动直播等），
+# 部分条目在内嵌 JS 字符串里以 \uXXXX 转义，解析前先还原。虎扑
+# 赛程页、新浪赛程均无转播标注；腾讯体育站为 JS 壳页。只标抓到的
+# 腾讯视频场次，抓不到/海外 Actions IP 被限流时静默省略、不编造、
+# 不阻塞出刊。
+def parse_zhibo8_broadcasts(page):
+    """直播吧根页 HTML -> [{when, teams, channels}]（仅 NBA 场次）。"""
+    page = re.sub(r"\\u([0-9a-fA-F]{4})",
+                  lambda m: chr(int(m.group(1), 16)), page or "")
+    page = page.replace("\\/", "/")
+    team_names = set(TEAM_CN.values())
+    out = []
+    for m in re.finditer(
+            r'<li label="([^"]*)"[^>]*data-time="(\d{4}-\d{2}-\d{2} '
+            r'\d{2}:\d{2})"[^>]*>(.*?)</li>', page, re.S):
+        label, when_s, body = m.groups()
+        if "NBA" not in label:
+            continue
+        teams = frozenset(t for t in label.split(",") if t in team_names)
+        if len(teams) != 2:
+            continue
+        text = _cn_clean(body)
+        channels = [c for c in ("腾讯视频", "CCTV5", "劲爆体育")
+                    if c in text]
+        out.append({"when": when_s, "teams": teams, "channels": channels})
+    return out
+
+
+def annotate_cn_broadcasts(upcoming):
+    """给预告场次标注国内转播（g['cn_tv']，目前只标腾讯视频）。
+
+    按对阵双方中文名 + 北京时间开球时刻与直播吧赛程条目匹配；
+    任一步失败静默返回，标注缺失不影响出刊。
+    """
+    for g in upcoming or []:
+        g.setdefault("cn_tv", [])
+    if not upcoming:
+        return
+    try:
+        resp = requests.get("https://www.zhibo8.com/",
+                            headers=_CN_NEWS_UA, timeout=15)
+        resp.raise_for_status()
+        entries = parse_zhibo8_broadcasts(
+            resp.content.decode("utf-8", errors="replace"))
+    except Exception as e:  # noqa: BLE001
+        note_source("直播吧(转播标注)", f"抓取失败: {e}")
+        log(f"直播吧转播标注抓取失败，本期省略腾讯标注: {e}")
+        return
+    hit = 0
+    for g in upcoming:
+        pair = frozenset((g["away"]["cn"], g["home"]["cn"]))
+        when_s = ""
+        try:
+            dt = datetime.strptime(g["date_utc"], "%Y-%m-%dT%H:%MZ") \
+                .replace(tzinfo=timezone.utc).astimezone(BEIJING)
+            when_s = dt.strftime("%Y-%m-%d %H:%M")
+        except (ValueError, TypeError):
+            pass
+        for e in entries:
+            if e["teams"] == pair and (not when_s or e["when"] == when_s):
+                if "腾讯视频" in e["channels"]:
+                    g["cn_tv"] = ["腾讯视频"]
+                    hit += 1
+                break
+    note_source("直播吧(转播标注)",
+                f"抓取成功，赛程条目{len(entries)}场，腾讯标注{hit}场")
+    log(f"国内转播标注：直播吧赛程 {len(entries)} 场，"
+        f"预告 {len(upcoming)} 场中腾讯视频 {hit} 场")
+
+
 def fetch_yang_hansen(finals, upcoming, report_date=None):
     """杨瀚森动态。返回 {"text": 说明, "has_news": 是否有值得单列板块的消息}。
 
@@ -736,21 +809,43 @@ def fetch_yang_hansen(finals, upcoming, report_date=None):
 CHINESE_PLAYERS = [
     # (中文名, 英文名匹配词, 所属/联赛说明)
     ("李月汝", ("Li Yueru", "Yueru Li"), "WNBA达拉斯飞翼"),
-    ("韩旭", ("Han Xu", "Xu Han"), "WNBA纽约自由人"),
+    # 2026-12-21 核实：韩旭 WNBA 赛季后转战 WNBL 吉朗毒液，
+    # 杨舒予 WNBL 悉尼火焰，王思雨 WNBL 墨尔本南部飞翼，
+    # 张王来 WNBL 吉朗毒液；静态标注带 WNBL，分组按条目语境走
+    ("韩旭", ("Han Xu", "Xu Han"), "WNBA纽约自由人/WNBL吉朗毒液"),
     ("李梦", ("Li Meng", "Meng Li"), "中国女篮"),
-    ("杨舒予", ("Yang Shuyu", "Shuyu Yang"), "中国女篮"),
-    ("王思雨", ("Wang Siyu", "Siyu Wang"), "中国女篮"),
+    ("杨舒予", ("Yang Shuyu", "Shuyu Yang"), "WNBL悉尼火焰"),
+    ("王思雨", ("Wang Siyu", "Siyu Wang"), "WNBL墨尔本南部飞翼"),
+    ("张王来", ("Zhang Wanglai", "Wanglai Zhang"), "WNBL吉朗毒液"),
     ("张子宇", ("Zhang Ziyu", "Ziyu Zhang"), "中国女篮"),
-    ("邓雨婷", ("Deng Yuting", "Yuting Deng"), "NCAA"),
-    ("冉珂嘉", ("Ran Kejia", "Kejia Ran"), "NCAA"),
+    ("邓雨婷", ("Deng Yuting", "Yuting Deng"), "NCAA俄克拉荷马州立大学"),
+    ("冉珂嘉", ("Ran Kejia", "Kejia Ran"), "NCAA泽维尔大学"),
+    ("张笑", ("Zhang Xiao", "Xiao Zhang"), "NCAA爱荷华州立大学"),
+    ("王芙蕖", ("Wang Fuqu", "Fuqu Wang"), "NCAA西北大学"),
+    ("邹雨霏", ("Zou Yufei", "Yufei Zou"), "NCAA达特茅斯学院"),
     ("崔永熙", ("Cui Yongxi", "Yongxi Cui"), "G League"),
-    ("赵维伦", ("Zhao Weilun", "Weilun Zhao"), "NCAA"),
-    ("淡厚然", ("Dan Houran", "Houran Dan"), "NCAA"),
+    ("赵维伦", ("Zhao Weilun", "Weilun Zhao"), "NJCAA佛罗里达西南州立学院"),
+    ("淡厚然", ("Dan Houran", "Houran Dan"), "NCAA夏威夷大学"),
     ("曾凡博", ("Zeng Fanbo", "Fanbo Zeng"), "G League"),
     # 2026-12-21 loomy 有、我们漏掉的海外中国球员：黄秋实日本 B 联赛
     # 30+10、林葳 NCAA 俄勒冈大学 11 分，追踪名单此前未收录
     ("黄秋实", ("Huang Qiushi", "Qiushi Huang"), "日本B联赛"),
+    ("赵柏清", ("Zhao Baiqing", "Baiqing Zhao"), "日本B联赛秋田北部喜悦"),
     ("林葳", ("Lin Wei", "Wei Lin"), "NCAA俄勒冈大学"),
+    # 2026-12-21 用户批准扩围，名单经当日公开报道核实
+    # （2026-27 赛季 NCAA 中国球员 18 人名单：男篮 13、女篮 5；
+    # 美高张懿赵杰 Wasatch Academy）。只追踪、不编造：有真实
+    # 资讯才进栏目，没有就省略。庞清方因签证问题出场不明，未收录。
+    ("王俊杰", ("Wang Junjie", "Junjie Wang", "Barry Wang"), "NCAA马萨诸塞大学"),
+    ("张博源", ("Zhang Boyuan", "Boyuan Zhang"), "NCAA路易斯维尔大学"),
+    ("郇斯楠", ("Huan Sinan", "Sinan Huan"), "NCAA普渡大学"),
+    ("郇斯枫", ("Huan Sifeng", "Sifeng Huan"), "NCAA马里兰大学巴尔的摩郡分校"),
+    ("朱正", ("Zhu Zheng", "Zheng Zhu"), "NCAA西卡罗来纳大学"),
+    ("李信仪", ("Li Xinyi", "Xinyi Li"), "NCAA长岛大学"),
+    ("于泓凯", ("Yu Hongkai", "Hongkai Yu"), "NCAA瓦尔帕莱索大学"),
+    ("吴天昊", ("Wu Tianhao", "Tianhao Wu"), "NCAA密西西比河谷州立大学"),
+    ("洪麦", ("Hong Mai", "Mai Hong"), "NCAA田纳西大学马丁分校"),
+    ("张懿赵杰", ("Zhang Yizhaojie", "Yizhaojie Zhang"), "美高Wasatch Academy"),
 ]
 CHINESE_NEWS_SOURCES = [
     ("WNBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/news"),
@@ -800,7 +895,6 @@ _CN_NEWS_SCORE = [
     (re.compile(r"出战|缺阵|伤|恢复|复出|存疑|报销|手术"), 25),  # 状态/伤情
     (re.compile(r"签约|加盟|转会|续约|签下|合同"), 25),          # 签约动态
     (re.compile(r"谈|表示|专访|采访|回应|表态"), 15),            # 本人表态
-    (re.compile(r"汇总|战绩汇总|赛程预告"), 5),  # 汇总帖低于当日单场数据
     (re.compile(r"动态"), 10),
 ]
 
@@ -812,9 +906,16 @@ def _cn_clean(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
+# 汇总帖（女篮周报/留洋一览等）把多名球员多场比赛打包，拆不出
+# 单场核心数据，宁缺毋滥整条不进 04（2026-12-21 按 loomy 单场
+# 1-2 句口径）；单场数据条（得分/篮板/对阵结果）才入选。
+_CN_NEWS_SUMMARY = re.compile(r"汇总|周报|一览|盘点|留洋球员周")
+
+
 def _cn_news_item(title, source, when, link):
     """标题命中追踪球员且非八卦类时组装资讯条目，否则 None。"""
-    if not title or len(title) < 8 or _CN_NEWS_BAD.search(title):
+    if (not title or len(title) < 8 or _CN_NEWS_BAD.search(title)
+            or _CN_NEWS_SUMMARY.search(title)):
         return None
     hits = [(cn, league) for cn, league in CHINESE_TRACKED_CN
             if cn in title]
@@ -1104,7 +1205,8 @@ def fetch_chinese_players(game_day, hours=72, limit=4, yang_has_news=False):
         for article in articles:
             headline = article.get("headline", "")
             description = article.get("description", "")
-            if not headline or headline in seen_headlines:
+            if (not headline or headline in seen_headlines
+                    or _CN_NEWS_SUMMARY.search(headline)):
                 continue
             try:
                 when = datetime.strptime(article.get("published", ""),
@@ -1143,7 +1245,7 @@ def _league_context(text):
     """从条目文本判定实际联赛语境，判定不了返回 None。
 
     球员静态所属联赛不可靠：曾凡博静态标 G League，但「常规赛第15轮
-    最佳阵容」是 CBA 语境（2026-12-20 误分到 NCAA·G League）；杨舒予
+    最佳阵容」是 CBA 语境（2026-12-20 误分到 NCAA · 校园与青年赛场）；杨舒予
     静态标中国女篮，条目实际是 WNBL。顺序：具体联赛（WNBL/WCBA）先于
     易混淆的 WNBA/CBA，CBA 语境先于标题里可能误带的【G League】标签。
     """
@@ -1187,7 +1289,7 @@ def chinese_group(league, text=""):
     if ctx == "海外联赛":
         return "海外联赛"
     if ctx in ("NCAA", "G League"):
-        return "NCAA · G League"
+        return "NCAA · 校园与青年赛场"
     if ctx == "NBA":
         return "NBA 赛场"
     if "女篮" in league:
@@ -1196,7 +1298,7 @@ def chinese_group(league, text=""):
 
 
 SEC4_GROUPS = ("NBA 赛场", "海外联赛", "WNBA · 海外女篮",
-               "WNBL · 海外女篮", "女篮动态", "NCAA · G League",
+               "WNBL · 海外女篮", "女篮动态", "NCAA · 校园与青年赛场",
                "CBA · 国内联赛", "WCBA · 国内联赛")
 
 
@@ -1242,7 +1344,7 @@ def normalize_sec4_paras(paras, data):
         if src and not re.search(r"来源[:：]|据[^，。]{1,12}报道", body):
             body = body.rstrip("。") + f"。（来源：{src}）"
         out.append(f"【{group}】{body}")
-    # 按分组顺序排（NBA -> WNBA -> NCAA·G League），组内保持原序
+    # 按分组顺序排（NBA -> WNBA -> NCAA · 校园与青年赛场），组内保持原序
     order = {g: i for i, g in enumerate(SEC4_GROUPS)}
     out.sort(key=lambda p: order.get(
         re.match(r"【([^】]+)】", p).group(1), 99))
@@ -2290,6 +2392,27 @@ def fetch_real_quotes(topic_rss, star_news, finals=None, scorers=None,
     return deduped[:3]
 
 
+def sec5_background(quote_text, finals, scorers, thread=""):
+    """05 背景段素材：引语涉及的当日对阵/球星语境，只用真实数据。
+
+    引语或帖子标题提到两队 -> 附该场比分；提到一队 -> 附该队本场；
+    提到得分榜球星 -> 附其数据与所在比赛；都对不上返回空串，
+    调用方用来源语境兜底，不编造过程细节。
+    """
+    text = f"{quote_text or ''} {thread or ''}"
+    for g in finals or []:
+        if g["away"]["cn"] in text and g["home"]["cn"] in text:
+            return f"这句出自{game_line(g)}一战之后"
+    for g in finals or []:
+        if g["away"]["cn"] in text or g["home"]["cn"] in text:
+            return f"背景是本比赛日的{game_line(g)}"
+    for sc in scorers or []:
+        if sc.get("name") and sc["name"] in text:
+            return (f"背景是{sc['name']}本场{stat_line_cn(sc)}"
+                    f"（{sc.get('game', '')}）")
+    return ""
+
+
 def filler_budget(n_games, yang_has_news):
     """篇幅预算：比赛越少、资讯填补越多；中国球员板块省略时再多补，
     增补与省略互相抵消，整体长图高度与六板块满配时接近。"""
@@ -2730,17 +2853,25 @@ def template_narrative(report_date, data):
                        if q.get("lang") == "zh"
                        and len(q.get("quote", "")) <= 75), None)
     if real_quote:
+        # loomy 式版式：引语作标题，背景段交代对阵/事件语境，
+        # 署名收尾；背景只用当日真实比分/数据，不编造过程
         quote = f"“{real_quote['quote']}”"
-        # 引语带一句比赛语境（loomy 05 有背景段，我们旧版只有署名）：
-        # 引语提到的两队若正是当日对阵，附比分，不编造过程
-        ctx = ""
-        for g in finals:
-            if g["away"]["cn"] in real_quote["quote"] and \
-                    g["home"]["cn"] in real_quote["quote"]:
-                ctx = f"（{game_line(g)}）"
-                break
-        sec5_para = (f"—— {real_quote['author']}{ctx}"
-                     f"（来源：{real_quote['source']}，真实抓取的公开引述）")
+        bg = sec5_background(real_quote["quote"], finals,
+                             data.get("scorers") or [],
+                             real_quote.get("thread", ""))
+        if bg:
+            sec5_para = (f"{bg}。{real_quote['author']}在"
+                         f"{real_quote['source']}留下这句点评"
+                         f"（来源：{real_quote['source']}，真实抓取的公开引述）。")
+        elif real_quote.get("thread"):
+            sec5_para = (f"这条评论出自{real_quote['source']}热帖"
+                         f"《{real_quote['thread'][:40]}》，"
+                         f"{real_quote['author']}的回复被球迷顶上高亮"
+                         f"（来源：{real_quote['source']}，真实抓取的公开引述）。")
+        else:
+            sec5_para = (f"{real_quote['author']}在{real_quote['source']}"
+                         "谈到本比赛日的比赛时留下这句"
+                         f"（来源：{real_quote['source']}，真实抓取的公开引述）。")
     elif top and top["points"] >= 40:
         quote = f"“{top['name']}这一夜砍下{top['points']}分，{top['team']}的比赛基本被他一个人接管了。”"
     elif close:
@@ -2753,7 +2884,11 @@ def template_narrative(report_date, data):
     else:
         quote = "“比赛打完，故事留到明天继续讲。”"
     if not real_quote:
-        sec5_para = "—— 编辑一句话，基于当日赛果与公开报道；话题条目为编辑转述，不冒充球迷/大V原话。"
+        bg = sec5_background(quote, finals, data.get("scorers") or [])
+        sec5_para = ((f"{bg}。这是编辑基于当日赛果的一句话点评，"
+                      "不冒充球迷/大V原话。") if bg else
+                     "编辑一句话，基于当日赛果与公开报道；话题条目为"
+                     "编辑转述，不冒充球迷/大V原话。")
 
     # 06 明日预告
     upcoming = data["upcoming"]
@@ -2831,6 +2966,16 @@ def template_narrative(report_date, data):
                     f"{g['away']['cn']} @ {g['home']['cn']}"
                     f"（{'/'.join(g['national_tv'])}）"
                     for g in national[:3]) + "。")
+        # 腾讯直播（直播吧赛程标注，抓不到不写、不编）
+        tencent = [g for g in upcoming if "腾讯视频" in (g.get("cn_tv") or [])]
+        if tencent and len(sec6_bullets) < 4:
+            bits = []
+            for g in tencent[:3]:
+                tm = re.search(r"(\d{2}:\d{2})", beijing_tipoff(g))
+                bits.append(f"{tm.group(1) if tm else ''} "
+                            f"{g['away']['cn']} vs {g['home']['cn']}"
+                            "（腾讯视频直播）")
+            sec6_bullets.append("腾讯直播：" + "；".join(bits) + "。")
         yang_next = next((g for g in upcoming
                           if BLAZERS_ABBR in (g["home"]["abbr"], g["away"]["abbr"])), None)
         if yang_next and len(sec6_bullets) < 4:
@@ -2948,7 +3093,8 @@ def llm_narrative(report_date, data, fallback):
                       "tipoff": beijing_tipoff(g),
                       "away_standing": standing_phrase(data["standings"], g["away"]["abbr"]),
                       "home_standing": standing_phrase(data["standings"], g["home"]["abbr"]),
-                      "national_tv": g.get("national_tv") or []}
+                      "national_tv": g.get("national_tv") or [],
+                      "cn_tv": g.get("cn_tv") or []}
                      for g in data["upcoming"]],
     }
     prompt = (
@@ -2963,7 +3109,7 @@ def llm_narrative(report_date, data, fallback):
         "常用译名（如 Tyrese Maxey 写马克西、Joel Embiid 写恩比德、"
         "Jamal Murray 写贾马尔·穆雷、Giannis Antetokounmpo 写字母哥），"
         "不确定的用音译，不要保留英文原名；一句话总结、板块标题、正文"
-        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时写本场，false 时写 yang_hansen 里的待命/下一场语境一句）和 chinese_players 里的中国球员（WNBA/NCAA/G League/美高等；headline 为中文时是直播吧/虎扑/新浪体育新闻标题，按标题内容转述并标明来源，如「据新浪体育报道」；为英文时是 ESPN 新闻，翻译转述），只写给定资讯、不要编造标题之外的细节；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病；⑤sec3 联盟资讯是精选的重要球队动态+球星动态（team_news 球队条以[球队·官宣]/[球队·传闻]开头、star_news 球星条以[球星·官宣]/[球星·传闻]开头、trades 交易只是其中一部分以[官宣]/[传闻]开头且最多 3 条），sec3_headline 不要用「交易传闻」「交易市场」类标题，只选重要的、宁缺毋滥，官宣/传闻标注保留。⑥板块小标题必须编辑化：sec1/sec2/sec3/sec4/sec6_headline 都要写成「人物+事件」式编辑标题，如「马克西压哨止血，老鹰19分逆转掘金」「31分的马克西、32分的沃克，和写进失误栏的那记三双」，严禁「今日赛况」「球星动态」「交易传闻」「伤病情况」「明日赛程」这类通用词标题。⑦sec2 写 3-4 人的叙事段落（不是得分榜复述）：用 top_scorers 的全面数据（points/rebounds/assists，null 的项不要写），triple_double 为 true 的写三双、near_triple 为 true 的写准三双，没有三双数据不要硬写三双；不要把多人写成「今日得分王」，得分王只有 points 最高那一个。⑧sec3 每条统一结构「[标签] 小标题：内容（来源：X）」，X 用条目 source 字段（ESPN/新浪体育等）；优先选用中文源（新浪体育/直播吧/虎扑）条目，ESPN 英文条目只补位且必须把小标题和内容全部翻译成中文，严禁把英文 headline 原样抄成小标题、严禁保留英文人名（Mike Brown 写迈克·布朗）；headline 为中文时按标题转述、为英文时翻译转述，小标题是人物/球队+事件短语；sec3 条数尽量用满 filler_budget，不要只写一两条；只写场外动态，严禁把赛后战报（战胜/险胜/准三双帮助某队等）写进 sec3。⑨sec4_paras 每段以【NBA 赛场】/【WNBA · 海外女篮】/【WNBL · 海外女篮】/【NCAA · G League】/【CBA · 国内联赛】等分组前缀开头，按条目实际联赛语境归组（CBA 语境不要放 NCAA·G League，WNBL 条目标 WNBL），每段必须带来源标注（据X报道或（来源：X），X 用条目 source 字段，杨瀚森条目标 ESPN比赛数据）；篇幅分级：杨瀚森相关合计 2-3 句，WNBA/海外女篮每段 1-2 句只报核心数据与纪录（得分/篮板/对阵结果）不展开过程细节，其他中国球员每段不超过 2 句，杨瀚森不用彩色高亮式夸张表述。⑩sec5：real_quotes 非空时必须用其中一条真实引语（中文原样引用、英文忠实翻译），sec5_quote 用引号体、sec5_para 写「—— 作者（来源：X，真实抓取的公开引述）」，不得改写引语内容、不得换作者；real_quotes 为空时 sec5 是「编辑一句话」短评，必须带具体比赛或人物，严禁「精彩纷呈」「表现出色」等套话，绝不编造大V/球迷引语或署名。⑪sec6 除赛程外给 sec6_bullets 分析条（2-4 条字符串）：焦点战（带排名/连胜）、二番战（upcoming 对阵与 finals 对阵相同才写，附上一场比分）、连胜与连败、全美直播（只写 upcoming 里 national_tv 非空的场次，不要写 CCTV5）。文风像体育报纸：密排、叙述段落、每板块先一句话"
+        "全部用中文，JSON 里不要出现英文人名。内容规则：①chinese_has_news 为 false 时，当天没有中国球员消息，sec4_headline 与 sec4_paras 必须返回空字符串和空数组，整块省略，不要写「今日无消息」凑数，summary 里也不要提中国球员；chinese_has_news 为 true 时 sec4 写杨瀚森（yang_has_news 为 true 时写本场，false 时写 yang_hansen 里的待命/下一场语境一句）和 chinese_players 里的中国球员（WNBA/NCAA/G League/美高等；headline 为中文时是直播吧/虎扑/新浪体育新闻标题，按标题内容转述并标明来源，如「据新浪体育报道」；为英文时是 ESPN 新闻，翻译转述），只写给定资讯、不要编造标题之外的细节；②比赛场次少或为 0 时（看 games_count），用 star_news 球星资讯（代言变动、中国行、海外活动、处罚、扩军等）与 topic_news 球迷话题填补 sec3，条数不超过 filler_budget 给的 star/topic 上限，球星条以[球星·官宣]或[球星·传闻]开头（保留给定 label），话题条以[话题]开头并标明来源、编辑转述不冒充大V/球迷原话；games_count 为 0 时 sec1 写无比赛导语、sec2 改写球星场外动态；③整体篇幅与有比赛日保持一致，填补是补空缺不是加长，sec3_items 总数不超过 13 条；④伤病内容用户不想看罗列：injuries 数据已只保留重大球星伤病，sec3 里[伤病]条最多 2 条、只能写 injuries 里给的人，不要自行补充其他球员伤情；sec4 只写中国球员本人（杨瀚森及 chinese_players 里的球员，他们的伤情/复出可以写），绝不放全联盟伤病名单或其他球员伤病；⑤sec3 联盟资讯是精选的重要球队动态+球星动态（team_news 球队条以[球队·官宣]/[球队·传闻]开头、star_news 球星条以[球星·官宣]/[球星·传闻]开头、trades 交易只是其中一部分以[官宣]/[传闻]开头且最多 3 条），sec3_headline 不要用「交易传闻」「交易市场」类标题，只选重要的、宁缺毋滥，官宣/传闻标注保留。⑥板块小标题必须编辑化：sec1/sec2/sec3/sec4/sec6_headline 都要写成「人物+事件」式编辑标题，如「马克西压哨止血，老鹰19分逆转掘金」「31分的马克西、32分的沃克，和写进失误栏的那记三双」，严禁「今日赛况」「球星动态」「交易传闻」「伤病情况」「明日赛程」这类通用词标题。⑦sec2 写 3-4 人的叙事段落（不是得分榜复述）：用 top_scorers 的全面数据（points/rebounds/assists，null 的项不要写），triple_double 为 true 的写三双、near_triple 为 true 的写准三双，没有三双数据不要硬写三双；不要把多人写成「今日得分王」，得分王只有 points 最高那一个。⑧sec3 每条统一结构「[标签] 小标题：内容（来源：X）」，X 用条目 source 字段（ESPN/新浪体育等）；优先选用中文源（新浪体育/直播吧/虎扑）条目，ESPN 英文条目只补位且必须把小标题和内容全部翻译成中文，严禁把英文 headline 原样抄成小标题、严禁保留英文人名（Mike Brown 写迈克·布朗）；headline 为中文时按标题转述、为英文时翻译转述，小标题是人物/球队+事件短语；sec3 条数尽量用满 filler_budget，不要只写一两条；只写场外动态，严禁把赛后战报（战胜/险胜/准三双帮助某队等）写进 sec3。⑨sec4_paras 每段以【NBA 赛场】/【WNBA · 海外女篮】/【WNBL · 海外女篮】/【NCAA · G League】/【CBA · 国内联赛】等分组前缀开头，按条目实际联赛语境归组（CBA 语境不要放 NCAA · 校园与青年赛场，WNBL 条目标 WNBL），每段必须带来源标注（据X报道或（来源：X），X 用条目 source 字段，杨瀚森条目标 ESPN比赛数据）；篇幅分级：杨瀚森相关合计 2-3 句，WNBA/海外女篮每段 1-2 句只报核心数据与纪录（得分/篮板/对阵结果）不展开过程细节，其他中国球员每段不超过 2 句，杨瀚森不用彩色高亮式夸张表述。⑩sec5：real_quotes 非空时必须用其中一条真实引语（中文原样引用、英文忠实翻译），sec5_quote 用引号体作标题、sec5_para 写背景段（2-3 句：先交代引语涉及的当日对阵比分/事件语境，只用 finals/top_scorers 数据，再以「作者在X留下这句（来源：X，真实抓取的公开引述）」收尾），不得改写引语内容、不得换作者、不得编造背景细节；real_quotes 为空时 sec5 是「编辑一句话」短评，同样标题+背景段式，必须带具体比赛或人物，严禁「精彩纷呈」「表现出色」等套话，绝不编造大V/球迷引语或署名。⑪sec6 除赛程外给 sec6_bullets 分析条（2-4 条字符串）：焦点战（带排名/连胜）、二番战（upcoming 对阵与 finals 对阵相同才写，附上一场比分）、连胜与连败、全美直播（只写 upcoming 里 national_tv 非空的场次，不要写 CCTV5）、腾讯直播（只写 upcoming 里 cn_tv 含腾讯视频的场次，标注「腾讯视频直播」，cn_tv 为空的场次严禁写腾讯）。文风像体育报纸：密排、叙述段落、每板块先一句话"
         "小标题再正文。只返回 JSON，不要解释，字段如下："
         "summary（一句话总结）, sec1_headline, sec1_intro（一段）, "
         "game_notes（与 finals 等长的字符串数组，每场1-2句点评）, "
@@ -3053,8 +3199,9 @@ def llm_narrative(report_date, data, fallback):
     sec5_text = f"{out.get('sec5_quote') or ''}{out.get('sec5_para') or ''}"
     real_quotes = data.get("quotes") or []
     if real_quotes:
-        if not any(q["author"] in sec5_text for q in real_quotes):
-            log("警告：LLM sec5 未使用真实引语/署名对不上，回退模板 sec5。")
+        if (not any(q["author"] in sec5_text for q in real_quotes)
+                or len(out.get("sec5_para") or "") < 30):
+            log("警告：LLM sec5 未使用真实引语/署名对不上/无背景段，回退模板 sec5。")
             out["sec5_quote"] = fallback["sec5_quote"]
             out["sec5_para"] = fallback["sec5_para"]
     else:
@@ -3451,7 +3598,7 @@ def build_html(report_date, data, nar):
     if nar.get("sec4_paras"):
         body = f'<div class="c-title">{esc(nar["sec4_headline"])}</div>'
         # 子标题按联赛分组渲染（红色 c-sub）：NBA / WNBA·海外女篮 /
-        # NCAA·G League，段落【分组】前缀决定归组
+        # NCAA · 校园与青年赛场，段落【分组】前缀决定归组
         current_group = None
         for para in nar["sec4_paras"]:
             m = re.match(r"【([^】]+)】\s*(.*)", para, re.DOTALL)
@@ -3465,11 +3612,14 @@ def build_html(report_date, data, nar):
                  '<div class="c-src">ESPN 比赛数据与直播吧/虎扑/新浪体育中文报道</div>')
         parts.append(card(next_num(), "中国球员 · 追踪", body, blue=True))
 
-    # 球迷热评（红签）：点评句做标题，说明做正文
+    # 球迷热评（红签）：引语/点评句做标题，背景段做正文（loomy 式）
+    sec5_src = ("真实引语 · 虎扑高亮回复/微博大V公开评论，背景据当日赛果"
+                if "真实抓取的公开引述" in (nar.get("sec5_para") or "")
+                else "编辑点评 · 基于当日赛果与公开报道")
     body = (f'<div class="c-title">{esc(nar["sec5_quote"])}</div>'
             f'<div class="c-body">{esc(nar["sec5_para"])}</div>'
             '<div class="c-divider"></div>'
-            '<div class="c-src">编辑点评 · 基于当日赛果与公开报道</div>')
+            f'<div class="c-src">{esc(sec5_src)}</div>')
     parts.append(card(next_num(), "球迷热评 · 一句话", body))
 
     parts.append("</div>")
@@ -3496,8 +3646,10 @@ def build_html(report_date, data, nar):
         )
         for g in upcoming:
             tm = re.search(r"(\d{2}:\d{2})", beijing_tipoff(g))
+            tv_tag = " ·腾讯" if "腾讯视频" in (g.get("cn_tv") or []) else ""
             body += (f'<div class="g"><span class="t">{esc(tm.group(1) if tm else "")}</span>'
-                     f'{esc(g["away"]["cn"])} vs {esc(g["home"]["cn"])}</div>')
+                     f'{esc(g["away"]["cn"])} vs {esc(g["home"]["cn"])}'
+                     f'{esc(tv_tag)}</div>')
         body += "</div></div>"
         # 分析条：焦点战/二番战/连胜与连败/全美直播，标签加粗
         bullets = nar.get("sec6_bullets") or [nar["sec6_para"]]
@@ -3513,7 +3665,7 @@ def build_html(report_date, data, nar):
         tag6 = "明日预告"
         body += f'<div class="c-body">{esc(nar["sec6_para"])}</div>'
     body += ('<div class="c-divider"></div>'
-             '<div class="c-src">ESPN 赛程 · 开赛时间已换算北京时间</div>')
+             '<div class="c-src">ESPN 赛程 · 开赛时间已换算北京时间 · 腾讯标注据直播吧赛程</div>')
     parts.append(card(next_num(), tag6, body, blue=True, style="margin:15px 34px 0;"))
 
     # 页脚（样本三段式小字，来源按实际数据如实写）
@@ -3583,6 +3735,8 @@ def build_text(report_date, data, nar, link):
     if data["upcoming"]:
         for g in data["upcoming"]:
             tv = f"，全美直播{'/'.join(g['national_tv'])}" if g.get("national_tv") else ""
+            if "腾讯视频" in (g.get("cn_tv") or []):
+                tv += "，腾讯视频直播"
             lines.append(f"- {g['away']['cn']} @ {g['home']['cn']}（{beijing_tipoff(g)}{tv}）")
     lines += [f"- {b}" for b in (nar.get("sec6_bullets") or [nar["sec6_para"]])]
     lines += ["", f"完整版（含长图）：{link}",
@@ -3595,6 +3749,7 @@ def collect_data(report_date):
     finals, upcoming = result["finals"], result["upcoming"]
     # 比分交叉验证须在球星榜/杨瀚森/叙述之前，修正后的比分全程一致
     cross_check_scores(finals, report_date, result["stale_days"])
+    annotate_cn_broadcasts(upcoming)
     scorers = top_scorers(finals)
     yang = fetch_yang_hansen(finals, upcoming, report_date)
     chinese_players = fetch_chinese_players(
