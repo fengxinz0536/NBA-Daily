@@ -180,7 +180,7 @@ class TestTemplateNarrative(unittest.TestCase):
     def test_headlines_and_sections(self):
         nar = nd.template_narrative(date(2026, 12, 21), self.make_data())
         self.assertIn("凯尔特人9连胜", nar["sec1_headline"])
-        self.assertIn("双双7连败", nar["sec1_headline"])
+        self.assertIn("快船雄鹿7连败", nar["sec1_headline"])
         self.assertIn("同砍35分", nar["sec2_headline"])
         self.assertLessEqual("".join(nar["sec2_paras"]).count("同样抢眼"), 1)  # 只作输方转折一次
         self.assertIn("杨瀚森待命", nar["sec4_headline"])

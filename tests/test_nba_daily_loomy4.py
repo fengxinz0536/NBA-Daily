@@ -44,7 +44,7 @@ def test_parse_zhibo8_broadcasts_plain_and_escaped():
     entries = nd.parse_zhibo8_broadcasts(page)
     assert len(entries) == 2
     by_pair = {e["teams"]: e for e in entries}
-    assert by_pair[frozenset(("步行者", "湖人"))]["channels"] == []
+    assert by_pair[frozenset(("步行者", "湖人"))]["channels"] == ["互动直播"]
     assert by_pair[frozenset(("开拓者", "篮网"))]["channels"] == ["腾讯视频"]
     assert by_pair[frozenset(("开拓者", "篮网"))]["when"] == "2026-12-22 08:30"
 
@@ -64,7 +64,7 @@ def test_annotate_cn_broadcasts_matches_pair_and_time(monkeypatch):
                 game("步行者", "湖人", date_utc="2026-12-22T03:00Z")]
     nd.annotate_cn_broadcasts(upcoming)
     assert upcoming[0]["cn_tv"] == ["腾讯视频"]   # 北京时间 08:30 对上
-    assert upcoming[1]["cn_tv"] == []             # 互动直播不标腾讯
+    assert upcoming[1]["cn_tv"] == ["互动直播"]  # 互动直播也标注（2026-12-23）
 
 
 def test_annotate_cn_broadcasts_failure_silent(monkeypatch):
