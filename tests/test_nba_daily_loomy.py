@@ -33,7 +33,9 @@ def make_game(away="快船", home="热火", a_score="106", h_score="117"):
 
 
 def title(text):
-    return (text, datetime.now(timezone.utc), "https://example.invalid/")
+    # 审计7：比分投票只收战报日标题，测试标题日期锚定 REPORT_DATE
+    return (text, datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc),
+            "https://example.invalid/")
 
 
 class TestScoreCrossCheck(unittest.TestCase):
