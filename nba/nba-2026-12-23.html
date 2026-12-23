@@ -1,0 +1,177 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>NBA每日战报 · 长图</title><style>* { margin:0; padding:0; box-sizing:border-box; }
+  /* 页面底色与海报同色（#0A1226），不再用绿色哨兵底，避免任何残留绿边 */
+  html, body { background:#0A1226; }
+  body {
+    font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB","Source Han Sans SC",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .poster { width:960px; margin:0 auto; background:#0A1226; }
+
+  /* ===== 标题横幅（NBA 蓝 + 红） ===== */
+  .banner {
+    position:relative; overflow:hidden;
+    background:#1D428A;
+    color:#F2F5FB;
+    padding:104px 49px 120px;
+    border-bottom:9px solid #C8102E;
+  }
+  .banner::after {
+    content:""; position:absolute; right:-140px; top:-160px;
+    width:520px; height:520px; border-radius:50%;
+    background:radial-gradient(circle, rgba(200,16,46,.55), rgba(200,16,46,0) 68%);
+  }
+  .eyebrow {
+    position:relative; z-index:2;
+    display:flex; justify-content:space-between; align-items:center;
+    font-size:31px; letter-spacing:2px; color:#CFDDF7;
+  }
+  .eyebrow .edition { display:flex; align-items:center; gap:15px; letter-spacing:2px; }
+  .eyebrow .dot { width:15px; height:15px; border-radius:50%; background:#FFFFFF; display:inline-block; }
+  .main-title {
+    position:relative; z-index:2;
+    margin-top:54px;
+    font-size:90px; font-weight:800; letter-spacing:4px; line-height:1; color:#FFFFFF;
+  }
+  .main-sub {
+    position:relative; z-index:2;
+    margin-top:26px; font-size:30px; letter-spacing:6px; color:#B9CBF0; font-weight:400;
+  }
+  .brand {
+    position:absolute; right:54px; top:196px; z-index:2;
+    width:210px; height:150px;
+    background:#C8102E;
+    border:2px solid rgba(255,255,255,.75);
+    border-radius:10px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    line-height:1.35;
+  }
+  .brand b { font-size:52px; font-weight:800; letter-spacing:2px; color:#FFFFFF; }
+  .brand span { font-size:20px; letter-spacing:6px; color:#FFD9E0; }
+
+  /* ===== 内容区 ===== */
+  .cards { padding:16px 34px 0; }
+
+  .card {
+    background:#141F38;
+    border:1px solid #24375E;
+    border-radius:20px;
+    padding:48px 38px 26px;
+    margin-bottom:17px;
+  }
+  .tag-row {
+    display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:40px;
+  }
+  .tag {
+    display:inline-flex; align-items:center;
+    font-size:32px; line-height:1; font-weight:500; letter-spacing:1px;
+    padding:17px 26px; border-radius:10px;
+    background:#C8102E; color:#FFFFFF;
+  }
+  .tag .dot { width:14px; height:14px; border-radius:50%; margin-right:15px; background:#FFFFFF; }
+  .tag.blue { background:#1D428A; }
+  .num {
+    font-family:"Times New Roman",Georgia,serif;
+    font-style:italic; font-weight:600; font-size:52px; line-height:1;
+    color:#41598A; letter-spacing:1px;
+  }
+  .c-title {
+    font-size:46px; line-height:68px; font-weight:700; color:#FFFFFF;
+    margin-bottom:38px;
+  }
+  .c-body {
+    font-size:38px; line-height:66px; color:#C7D3E8;
+    margin-bottom:34px;
+  }
+  .c-sub {
+    font-size:33px; font-weight:700; color:#FF6079; letter-spacing:1px;
+    margin:32px 0 18px;
+  }
+  .c-sub.first { margin-top:0; }
+  .c-list { margin:0 0 28px; }
+  .c-list li {
+    list-style:none; position:relative; padding-left:46px;
+    font-size:36px; line-height:62px; color:#C7D3E8;
+  }
+  .c-list li::before {
+    content:""; position:absolute; left:8px; top:22px;
+    width:14px; height:14px; border-radius:50%; background:#C8102E;
+  }
+  .c-list li b { color:#FFFFFF; font-weight:700; }
+  .c-divider { height:1px; background:#24375E; margin-bottom:15px; }
+  .c-src { font-size:29px; color:#7E8FB4; letter-spacing:1px; }
+
+  /* ===== 赛果行 ===== */
+  .game {
+    padding:26px 28px 24px;
+    border-radius:14px;
+    background:#101A30;
+    border:1px solid #1F3055;
+    margin-bottom:16px;
+  }
+  .g-line { display:flex; align-items:center; font-size:38px; flex-wrap:nowrap; }
+  .g-line .side {
+    font-size:27px; line-height:1; padding:9px 12px; border-radius:7px;
+    font-weight:700; letter-spacing:1px; flex:0 0 auto;
+  }
+  .g-line .side.away { background:#1D428A; color:#DCE6FA; }
+  .g-line .side.home { background:#C8102E; color:#FFE3E8; }
+  .g-line .team { color:#B9C6E5; font-size:35px; font-weight:500; flex:0 1 auto; white-space:nowrap; }
+  /* 胜方队名加粗（借鉴 loomy，扫读更快）：800 字重 + 纯白，负方保持灰蓝 */
+  .g-line .team.win { color:#FFFFFF; font-weight:800; }
+  .g-line .score {
+    font-family:"Times New Roman",Georgia,serif;
+    font-size:42px; font-weight:700; color:#FFFFFF; letter-spacing:0;
+    margin:0 16px; white-space:nowrap; flex:0 0 auto;
+  }
+  .g-line .team.home-name { margin-left:2px; }
+  .g-note {
+    font-size:31px; line-height:52px; color:#8DA0C8; margin-top:14px; padding-left:4px;
+  }
+  .g-note b { color:#FF6079; font-weight:700; }
+
+  /* ===== 明日预告 ===== */
+  .sched { margin-bottom:32px; }
+  .sched-cap { font-size:29px; color:#7E8FB4; margin-bottom:20px; letter-spacing:.6px; }
+  .sched-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px 22px; }
+  .sched-grid .g {
+    font-size:34px; color:#C7D3E8; line-height:1.3;
+    padding:18px 20px; border-radius:10px; background:#101A30; border:1px solid #1F3055;
+  }
+  .sched-grid .g .t { color:#FF6079; font-weight:700; font-size:30px; margin-right:14px; }
+
+  /* ===== 点评条 ===== */
+  .quote {
+    background:#141F38; border:1px solid #24375E; border-radius:20px;
+    margin:17px 34px 0;
+    padding:50px 46px 50px 68px;
+    position:relative; overflow:hidden;
+  }
+  .quote::before {
+    content:""; position:absolute; left:0; top:0; bottom:0;
+    width:11px; background:#C8102E;
+  }
+  .quote::after {
+    content:"”"; position:absolute; right:34px; bottom:-30px;
+    font-family:Georgia,serif; font-size:200px; color:#1D428A; opacity:.35; line-height:1;
+  }
+  .q-title { font-size:33px; font-weight:700; color:#FF6079; letter-spacing:2px; margin-bottom:18px; }
+  .q-text { font-size:40px; line-height:66px; color:#D3DEF1; letter-spacing:1px; position:relative; z-index:2; }
+
+  /* ===== 页脚 ===== */
+  .footer {
+    margin:56px 49px 58px;
+    font-size:27px; line-height:1.8; color:#7183A8; letter-spacing:.6px;
+  }
+  .footer p { margin-bottom:8px; }</style></head><body><div class="poster">
+<div class="banner"><div class="eyebrow"><span class="date">2026.12.23 · 星期三 · 全联盟3场</span><span class="edition"><i class="dot"></i>NBA版</span></div><div class="main-title">NBA 每日战报</div><div class="main-sub">DAILY RECAP · 赛场速递</div><div class="brand"><b>NBA</b><span>DAILY</span></div></div>
+<div class="cards">
+<div class="card"><div class="tag-row"><span class="tag"><i class="dot"></i>今日赛果 · 3场全结束</span><span class="num">01</span></div><div class="c-title">NBA常规赛：奇才逆转猛龙，活塞击败雷霆，独行侠大胜勇士</div><div class="game"><div class="g-line"><span class="side away">客</span><span class="team">猛龙</span><span class="score">102:109</span><span class="team win">奇才</span><span class="side home">主</span></div><div class="g-note">奇才主场末节打出31-19攻势带走比赛，AJ Dybantsa23分、奎克利40分。</div></div><div class="game"><div class="g-line"><span class="side away">客</span><span class="team win">活塞</span><span class="score">127:117</span><span class="team">雷霆</span><span class="side home">主</span></div><div class="g-note">活塞客场拿下雷霆，邓肯·罗宾逊22分、亚历山大31分。</div></div><div class="game"><div class="g-line"><span class="side away">客</span><span class="team win">独行侠</span><span class="score">128:118</span><span class="team">勇士</span><span class="side home">主</span></div><div class="g-note">独行侠客场拿下勇士，弗拉格29+8+7、波杰姆斯基29分。</div></div><div class="c-divider" style="margin-top:14px"></div><div class="c-src">ESPN · 虎扑 · 直播吧 · 新浪体育（比分交叉验证，多数一致为准；单场过程据 ESPN summary）</div></div>
+<div class="card"><div class="tag-row"><span class="tag blue"><i class="dot"></i>球星表现 · 一人之夜</span><span class="num">02</span></div><div class="c-title">球星动态：奎克利40分创生涯新高，亚历山大31分率队取胜</div><div class="c-body">奇才球员奎克利全场贡献40分，创个人生涯新高，但猛龙全队发挥不佳，最终以102:109不敌奇才。</div><div class="c-body">活塞球员亚历山大全场贡献31分，带领球队以127:117战胜雷霆。</div><div class="c-body">独行侠球员弗拉格全场贡献29分，率队以128:118战胜勇士。</div><div class="c-divider"></div><div class="c-src">ESPN 技术统计与得分/篮板/助攻榜 · 球星资讯据公开报道</div></div>
+<div class="card"><div class="tag-row"><span class="tag"><i class="dot"></i>联盟资讯 · 场外速览</span><span class="num">03</span></div><div class="c-title">今日NBA新闻</div><ul class="c-list"><li><b>球队·传闻 · 球队·传闻 解约：</b>名记：骑士不交易米切尔/莫布里 也不打算解雇阿特金森。（来源：直播吧、虎扑）</li><li><b>球星·传闻 · 球星·传闻 解约：</b>FOS：在与杜兰特解约前 耐克已与FBL就合作谈判超过一年但未谈妥。（来源：直播吧、ESPN）</li><li><b>球队·传闻 · 球队·传闻 解约：</b>同罪不同命！雄鹿GM就地下课 快船总裁弗兰克却稳获4年续约。（来源：直播吧）</li><li><b>球星·官宣 · 球星·官宣 里程碑：</b>里程碑预警！哈登距3万分仅差129分 09-10赛季后得分第2仅次老詹。（来源：直播吧）</li><li><b>球星·官宣 · 球星·官宣 里程碑：</b>里程碑达成！特雷·杨职业生涯总得分达到13000分。（来源：直播吧）</li><li><b>球星·传闻 · 球星·传闻 合同：</b>名记：阿伦的交易市场不如以往 之前对他最热衷的是湖人和爵士。（来源：直播吧）</li><li><b>传闻 · 雄鹿动态：</b>雄鹿出现交易相关动态，目前标注为「传闻」，等待官方确认。（来源：ESPN）</li><li><b>球星·传闻 · 球星·传闻 伤情：</b>勇士伤情更新：梅尔顿今天也不打 全队包括库里等7人缺阵！。（来源：直播吧）</li></ul><div class="c-divider"></div><div class="c-src">新浪体育 · 直播吧 · 虎扑中文源优先，ESPN 补位 · 官宣/传闻分开标注，标注「传闻」者未经官方证实</div></div>
+<div class="card"><div class="tag-row"><span class="tag blue"><i class="dot"></i>中国球员 · 追踪</span><span class="num">04</span></div><div class="c-title">中国球员动态</div><div class="c-sub first">NBA 赛场</div><div class="c-body">据直播吧报道：杨瀚森：4分2板2助不算啥 篮网主场很多华人球迷 呐喊我们听得见；杨瀚森脑后助攻现场镜头 妙传引起篮网球迷阵阵惊呼。</div><div class="c-sub">NCAA · 校园与青年赛场</div><div class="c-body">据直播吧报道：手感不够助攻凑！NCAA常规赛朱正2中0得到5篮板6助攻 助队取胜；手感冰凉！</div><div class="c-body">据直播吧报道：还需把握机会！郇斯楠赛季第二次登场 出战4分钟2中0抢1个前场板。</div><div class="c-body">据直播吧报道：享受打卡待遇！王俊杰仅上阵18分钟即砍下15分7板2助 开场连拿7分；中国德比！</div><div class="c-divider"></div><div class="c-src">ESPN 比赛数据 · 直播吧/虎扑/新浪体育留洋动态</div></div>
+<div class="card"><div class="tag-row"><span class="tag"><i class="dot"></i>球迷热评 · 一句话</span><span class="num">05</span></div><div class="c-title">“猛龙vs奇才 巴雷特边线球5秒违例…太亏了太亏了”</div><div class="c-body">这句出自猛龙 102:109 奇才一战之后。段冉在新浪微博留下这句点评（来源：新浪微博，真实抓取的公开引述）。另一边，奇才才才才在虎扑湿乎乎的话题写道：“我东契奇球迷也是这么觉得的，两家球迷都好，还在这里挑事，都在自己那方面发展，全都好，私串子”（来源：虎扑湿乎乎的话题，21亮，真实抓取的公开引述）。</div><div class="c-divider"></div><div class="c-src">真实引语 · 虎扑高亮回复/微博大V公开评论，背景据当日赛果</div></div>
+</div>
+<div class="card" style="margin:15px 34px 0;"><div class="tag-row"><span class="tag blue"><i class="dot"></i>明日预告 · 12月24日周四 · 15场</span><span class="num">06</span></div><div class="c-title">明天15场：湖人主场迎掘金</div><div class="sched"><div class="sched-cap">明日（12月24日，北京时间）NBA 全部赛程，格式「客队 vs 主队」</div><div class="sched-grid"><div class="g"><span class="t">08:00</span>活塞 vs 老鹰 ·互动</div><div class="g"><span class="t">08:00</span>黄蜂 vs 魔术 ·互动</div><div class="g"><span class="t">08:00</span>骑士 vs 奇才 ·互动</div><div class="g"><span class="t">08:30</span>开拓者 vs 凯尔特人 ·腾讯</div><div class="g"><span class="t">08:30</span>马刺 vs 篮网 ·互动</div><div class="g"><span class="t">08:30</span>公牛 vs 热火 ·互动</div><div class="g"><span class="t">08:30</span>爵士 vs 尼克斯 ·互动</div><div class="g"><span class="t">08:30</span>火箭 vs 76人 ·互动</div><div class="g"><span class="t">09:00</span>猛龙 vs 灰熊 ·互动</div><div class="g"><span class="t">09:00</span>森林狼 vs 雄鹿 ·互动</div><div class="g"><span class="t">09:00</span>雷霆 vs 鹈鹕 ·互动</div><div class="g"><span class="t">10:00</span>步行者 vs 太阳 ·互动</div><div class="g"><span class="t">11:00</span>掘金 vs 湖人 ·互动</div><div class="g"><span class="t">11:00</span>独行侠 vs 国王 ·互动</div><div class="g"><span class="t">11:30</span>勇士 vs 快船 ·腾讯/劲爆</div></div></div><ul class="c-list"><li><b>焦点战：</b>北京时间 12月24日 11:00 开球，掘金客场挑战湖人（Prime Video全美直播、互动直播），掘金目前西部第8、15胜12负；湖人目前西部第2、23胜6负、5连胜，约基奇与东契奇的对话是最大看点；全美直播还有火箭 @ 76人（Prime Video）。</li><li><b>排名暗线：</b>掘金只领先身后球队0个胜场，本场结果可能影响西部第8的位置。</li><li><b>连胜与止颓：</b>09:00 森林狼 vs 雄鹿，3连败的森林狼遇到8连败的雄鹿；08:30 开拓者 vs 凯尔特人，9连胜的凯尔特人坐镇主场；11:30 勇士 vs 快船，8连败的快船坐镇主场。</li></ul><div class="c-divider"></div><div class="c-src">ESPN 赛程 · 直播吧转播标注（含腾讯/CCTV5/劲爆/互动）· 开赛时间已换算北京时间</div></div>
+<div class="footer"><p>信息来源：ESPN 公开接口（赛果、排名、伤病名单与新闻）、新浪体育、虎扑、直播吧；赛果与明日赛程经多站交叉核对（多数一致为准），交易与球星资讯已标注官宣/传闻，传闻未经官方证实；球迷引语为真实抓取的公开评论并署名，话题为编辑转述，不冒充大V原话；球员姓名为中文常用译名，未收录者保留英文原名。</p><p>本简报内容均整理自公开报道，仅供休闲参考，不构成任何投资或决策建议；如有疏漏或出入，以官方发布为准。</p><p>出品日期：2026年12月23日（北京时间）· 常规赛版 · NBA每日战报 · 生成时间 2026-12-23 15:45 · 历史战报 github.com/fengxinz0536/NBA-Daily/tree/main/nba</p></div></div></body></html>
+<!-- 数据源状态: 比分交叉验证=互校3场，一致3，修正0，存疑保留ESPN0；ESPN单场summary=3/3场；直播吧(转播标注)=抓取成功，赛程条目15场，腾讯标注2场；直播吧(中国球员)=抓取成功，候选32条；虎扑(中国球员)=抓取成功，候选0条；新浪体育(中国球员)=抓取成功，候选0条；新浪体育(联盟资讯)=标题20条，候选球星3/球队1条；直播吧(联盟资讯)=标题797条，候选球星30/球队22条；虎扑(联盟资讯)=标题88条，候选球星2/球队2条；ESPN(联盟资讯)=候选球星7/球队1/话题0条；ESPN排名=抓取成功，30队齐全；LLM叙述=已调用glm-4-flash；叙述来源=llm:glm-4-flash；逐字段来源: summary=llm,sec1_headline=llm,sec1_intro=llm,sec2_headline=llm,sec2_paras=llm,sec3_headline=llm,sec3_items=llm,sec4_headline=llm,sec4_paras=llm,sec5_quote=template（校验回退/未提供）,sec5_para=template（校验回退/未提供）,sec6_headline=template（校验回退/未提供）,sec6_bullets=template（校验回退/未提供）；sec3入选(事件:分数:来源): 解约:137:直播吧、虎扑；解约:121:直播吧、ESPN；解约:111:直播吧；里程碑:108:直播吧；里程碑:108:直播吧；合同:96:直播吧；解约:95:ESPN；伤情:91:直播吧；校验剔除=1；英文残留告警=无 -->
