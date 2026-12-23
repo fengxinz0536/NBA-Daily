@@ -366,7 +366,7 @@ def test_llm_id_anchoring_and_unknown_id_dropped(monkeypatch):
     out = nd.llm_narrative(NOW.date(), data, fallback)
     joined = "".join(out["sec3_items"])
     assert "编造条目" not in joined
-    assert "[球星·官宣] 杜兰特代言解约" in joined
+    assert "杜兰特代言解约：" in joined and "球星·" not in joined
     assert "（来源：直播吧）" in joined
     assert out["validation_removed"] >= 1
     assert out["sec3_selection"]
