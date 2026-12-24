@@ -49,7 +49,7 @@ class TestNamesAndNotes(unittest.TestCase):
         note = nd.game_note(g, standings)
         self.assertEqual(note.count("。"), 1, note)
         self.assertNotIn("东部第", note)
-        self.assertIn("申京26分", note)
+        self.assertNotIn("申京26分", note)  # loomy极简注记，数据放02
 
 
 class TestSec3Selection(unittest.TestCase):

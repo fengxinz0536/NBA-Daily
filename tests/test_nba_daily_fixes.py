@@ -173,7 +173,10 @@ class TestSec4SourceAndGrouping(unittest.TestCase):
         data = make_data()
         nar = nd.template_narrative(date(2026, 12, 20), data)
         for para in nar["sec4_paras"]:
-            self.assertRegex(para, r"来源[:：]|据.+报道", para)
+            # 杨瀚森数据段版面不露ESPN来源（2026-12-24白名单），可无来源
+            if "杨瀚森" not in para:
+                self.assertRegex(para, r"来源[:：]|据.+报道", para)
+            self.assertNotIn("ESPN", para)
         joined = "\n".join(nar["sec4_paras"])
         self.assertIn("【WNBL · 海外女篮】", joined)
         self.assertIn("【CBA · 国内联赛】", joined)
@@ -187,7 +190,9 @@ class TestSec4SourceAndGrouping(unittest.TestCase):
                      "完成续约。（来源：新浪体育）"]
         out = run_llm(data, fallback, good_sec3, BAD_SEC4)
         for para in out["sec4_paras"]:
-            self.assertRegex(para, r"来源[:：]|据.+报道", para)
+            if "杨瀚森" not in para:
+                self.assertRegex(para, r"来源[:：]|据.+报道", para)
+            self.assertNotIn("ESPN", para)
         joined = "\n".join(out["sec4_paras"])
         self.assertIn("【WNBL · 海外女篮】", joined)
         self.assertIn("【CBA · 国内联赛】", joined)
@@ -219,7 +224,9 @@ class TestSec4FallbackAndRender(unittest.TestCase):
                     "【NBA 赛场】联盟今日还有其他动态值得留意。"]
         out = run_llm(data, fallback, good_sec3, bad_sec4)
         for para in out["sec4_paras"]:
-            self.assertRegex(para, r"来源[:：]|据.+报道", para)
+            if "杨瀚森" not in para:
+                self.assertRegex(para, r"来源[:：]|据.+报道", para)
+            self.assertNotIn("ESPN", para)
         self.assertTrue(any("杨舒予" in p for p in out["sec4_paras"]))
 
     def test_build_html_groups_and_sina(self):
