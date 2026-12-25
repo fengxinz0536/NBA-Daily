@@ -1502,13 +1502,16 @@ _RSSHUB_HEALTH = {}  # base -> [成功数, 失败数]（本轮健康缓存）
 def _rsshub_bases():
     env = [b.strip().rstrip("/") for b in
            os.environ.get("RSSHUB_BASES", "").split(",") if b.strip()]
-    # 2026-12-26 实测 16 个公共实例：woodland 与 ktachibana 两家
-    # 微博路由返回有效 RSS，其余 403/503/连接失败；活实例排前
+    # 2026-12-26 实测 25 个公共实例微博路由：以下 6 家返回有效
+    # RSS（cups 间歇人机验证页靠内容校验兜底、wudifeixue 冷启动
+    # 慢放最后），其余 403/503/超时；健康排序会把成功实例提前
     defaults = globals().get("_RSSHUB_DEFAULT_BASES") or [
         "https://rsshub.woodland.cafe",
+        "https://rsshub-balancer.virworks.moe",
         "https://rsshub.ktachibana.party",
-        "https://rsshub.app",
-        "https://rsshub.rssforever.com"]
+        "https://rss.peachyjoy.top",
+        "https://rsshub.cups.moe",
+        "https://rss.wudifeixue.com"]
     seen, out = set(), []
     for b in env + list(defaults):  # env优先、默认补后（自建挂了有兜底）
         if b not in seen:
