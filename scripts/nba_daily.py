@@ -1690,8 +1690,8 @@ def _parse_nba_china_rss(xml_bytes, cutoff):
                  "subhead": _cn_subhead(text, "NBA官方"),
                  "source": "NBA中国官方", "score": 0,
                  "summary_cn": f"据NBA中国官方报道：{text[:90]}。"}
+        entry["source_bonus"] = 30  # 官方源权重顶格（重评分不冲掉）
         _score_news_item(entry)
-        entry["score"] += 30  # 官方源权重顶格
         items.append(entry)
     return items
 
@@ -1709,6 +1709,125 @@ def fetch_nba_china_official(cutoff):
         note_source("NBA中国官方", f"抓取失败: {e}"[:160])
         log(f"NBA中国官方抓取失败，本期跳过: {e}")
         return []
+
+
+# ---------- 语鲸 NBAToday 公众号频道（2026-12-26 老梦要求测试接入） ----------
+# 实测：频道页是 SPA 空壳，但其公开 API 无需登录可直调——
+# POST api-public.lingowhale.com/api/lingowhale/v1/feed/subscription
+# {sort_type:2, limit:20, filter_unread:false, channel_ids:[频道id],
+# cursor:""} 返回标题/pub_time/摘要/原文公众号链接；正文经
+# entry_detail/get 可取全文。等于绕开微信公众号自动发现难题
+# （12-25 审计：公众号列表抓取被墙），拿到 NBA 官方新闻账号
+# NBAToday 的更新。注意 pub_time 是语鲸批量入库时间（每日北京
+# 下午约 15 点一批、4-5 条），非公众号原始发布时间，时效衰减
+# 按入库时间计偏保守。海外 Actions IP 未验证：短超时+重试1次+
+# 静默降级，不绕登录/验证码；失败只记归档注释不影响出刊。
+LINGOWHALE_NBATODAY_CHANNEL = "67ebe34fb6f14cf63ddd81be"
+_LINGOWHALE_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
+    "Origin": "https://h5.lingowhale.com",
+    "Referer": "https://h5.lingowhale.com/channel?id="
+               + LINGOWHALE_NBATODAY_CHANNEL,
+    "Web-Site": "h5", "imei": "IMEI-APP-H5"}
+# 官方活动营销/周边不进资讯池（圣诞夜限定菜单类）
+_LINGOWHALE_PROMO = re.compile(
+    r"限定菜单|餐厅活动|抽奖|购票|周边上新|商城|优惠券|打卡活动|"
+    r"粉丝见面|应援|壁纸|海报|集锦|混剪|五佳球|十佳球")
+
+
+def _parse_lingowhale_feed(feed_list, cutoff, anchor=None):
+    """语鲸 feed_list -> 官方资讯条目：只留事件/官方榜单类，
+    活动营销与战报特稿过滤；官方源高权重，Shams 转述仍标传闻。"""
+    anchor = anchor or datetime.now(timezone.utc)
+    items = []
+    for raw in feed_list or []:
+        title = _cn_clean(raw.get("title") or "")
+        if len(title) < 8 or _LINGOWHALE_PROMO.search(title):
+            continue
+        try:
+            when = datetime.fromtimestamp(int(raw.get("pub_time") or 0),
+                                          tz=timezone.utc)
+        except (TypeError, ValueError, OSError):
+            continue
+        if when < cutoff or when > anchor + timedelta(hours=12):
+            continue
+        event, _base = classify_event(title)
+        if event is None or _SINA_RECAP.search(title) \
+                or _SINA_NON_NBA.search(title) \
+                or english_heavy(title):
+            continue
+        if event in ("表态", "管理层") and re.search(
+                r"谈|表示|采访|坦言|直言", title):
+            continue  # 官方采访表态特稿不占资讯位
+        if any(cn in title for cn, _league in CHINESE_TRACKED_CN):
+            continue  # 中国球员资讯归 04 板块
+        # 官方账号发布：榜单/官宣类判官宣，名记转述仍传闻
+        if re.search(r"Shams|Stein|名记|记者|曝|据悉|可能|或将", title):
+            label = "传闻"
+        elif event in ("官方榜单", "扩军官方", "里程碑", "退役名人堂",
+                       "管理层变动", "全明星结果", "停赛处罚",
+                       "联盟重罚") or "官方" in title:
+            label = "官宣"
+        else:
+            label = classify_label(title)
+        abstract = _cn_clean(re.sub(r"</?hl>", "",
+                                    raw.get("abstract") or ""))
+        who_cands = [(title.index(cn), cn)
+                     for cn in set(PLAYER_CN.values())
+                     if len(cn) >= 2 and cn in title]
+        who = min(who_cands)[1] if who_cands else ""
+        if not who:
+            team_cands = [(title.index(cn), cn)
+                          for cn in set(TEAM_CN.values()) if cn in title]
+            who = min(team_cands)[1] if team_cands else ""
+        entry = {"when": when, "label": label, "kind": "球队",
+                 "headline": title, "description": abstract[:300],
+                 "link": raw.get("orig_url") or "",
+                 "event": event, "keyword_hit": True,
+                 "subhead": _cn_subhead(title, who),
+                 "source": "NBA官方", "score": 0,
+                 "summary_cn": f"据NBA官方报道：{title}。"}
+        entry["source_bonus"] = 25  # 官方源高权重（略低于官方微博30：批量入库时效差）
+        _score_news_item(entry, anchor=anchor)
+        items.append(entry)
+    return items
+
+
+def fetch_lingowhale_nbatoday(cutoff, anchor=None):
+    """语鲸 NBAToday 频道经公开 API 抓取（免登录）；失败静默
+    返回 [] 并记录源状态，不掩盖失败。"""
+    url = ("https://api-public.lingowhale.com"
+           "/api/lingowhale/v1/feed/subscription")
+    payload = {"sort_type": 2, "limit": 20, "filter_unread": False,
+               "channel_ids": [LINGOWHALE_NBATODAY_CHANNEL],
+               "cursor": ""}
+    last = None
+    for attempt in (1, 2):
+        try:
+            resp = requests.post(url, json=payload,
+                                 headers=_LINGOWHALE_HEADERS,
+                                 timeout=(5, 20))
+            resp.raise_for_status()
+            body = resp.json()
+            if body.get("code") != 0:
+                raise RuntimeError(f"API code={body.get('code')} "
+                                   f"{body.get('msg', '')}")
+            feed = (body.get("data") or {}).get("feed_list") or []
+            items = _parse_lingowhale_feed(feed, cutoff, anchor)
+            note_source("语鲸NBAToday",
+                        f"抓取成功，标题{len(feed)}条，候选{len(items)}条"
+                        "（官方公众号，版面显示NBA官方）")
+            log(f"语鲸NBAToday候选：{len(items)} 条"
+                f"{[i['headline'][:24] for i in items[:3]]}")
+            return items
+        except Exception as e:  # noqa: BLE001
+            last = e
+            if attempt == 1:
+                log(f"语鲸NBAToday抓取失败，重试 1 次: {e}")
+    note_source("语鲸NBAToday", f"抓取失败: {last}"[:160])
+    log(f"语鲸NBAToday抓取失败，本期跳过: {last}")
+    return []
 
 
 WOMEN_CN = {"李月汝", "韩旭", "李梦", "杨舒予", "王思雨", "张王来",
@@ -2761,7 +2880,9 @@ EVENT_RULES = [
      r"stepping away from the team|parting ways|buyout talks"),
     ("品牌合作", 62, r"终止合作|结束合作|终止代言|代言解约|退出.{0,8}投资|继续履行.{0,6}合约",
      r"ends? (endorsement|sponsorship)|terminates? (deal|partnership)"),
-    ("管理层变动", 52, r"GM.{0,6}(下课|离任|下台)|总经理.{0,6}(下课|离任)|总裁.{0,6}(下课|离任|续约)|管理层变动",
+    ("官方榜单", 58, r"MVP榜|实力榜|新秀榜|周最佳|月最佳|最佳球员公布|官方榜单|榜单公布",
+     r"mvp ladder|power rankings|rookie ladder|players of the week"),
+    ("管理层变动", 52, r"GM.{0,6}(下课|离任|下台)|总经理.{0,6}(下课|离任)|总裁.{0,6}(下课|离任|续约)|管理层变动|解除.{0,12}(总经理|总裁|主帅).{0,4}职务",
      r"general manager (fired|steps down)|front office shake"),
     ("教练去留", 55, r"主帅.{0,8}(下课|被解雇|离任)|教练.{0,8}(下课|被解雇)|解雇.{0,8}(主帅|教练)|换帅",
      r"head coach (fired|dismissed)|fires? (head )?coach"),
@@ -2894,7 +3015,8 @@ def classify_label(text, kind=""):
                  r"不打$|将缺席(?!明天|明日)", t) \
             and not re.search(r"出战成疑|成疑|可能|曝|据悉", t):
         return "官宣"
-    if event in ("里程碑", "重伤", "全明星结果", "扩军官方") and not re.search(
+    if event in ("里程碑", "重伤", "全明星结果", "扩军官方",
+                 "官方榜单") and not re.search(
             r"名记|Shams|Stein|Woj|Amick", t):
         return "官宣"  # 已发生事实，不标传闻
     if re.search(r"名记|Shams|Stein|Woj|Amick|记者.{0,4}(确认|报道)", t):
@@ -2965,6 +3087,9 @@ def _score_news_item(item, context_teams=(), anchor=None):
     if when is not None:
         age_h = max(0.0, (anchor - when).total_seconds() / 3600)
         score -= min(45, int(age_h // 24) * 15)  # 每24h -15，封顶-45
+    # 官方源权重持久化（2026-12-26：跨源统一重评分会冲掉入桶时
+    # 加的官方分，NBA中国官方+30/语鲸NBAToday+25 实际从未生效）
+    score += item.get("source_bonus", 0)
     item["score"] = score
     return score
 
@@ -3133,7 +3258,7 @@ def _cn_subhead(title, who):
             (r"伤缺|扭伤|骨挫伤|缺阵|评估", "{who}伤情"),
             (r"合同空缺|正式合同", "合同空缺"),
             (r"内部|气氛紧张|不愿解雇|解雇|下课", "{who}内部动态"),
-            (r"收购|扩军", "收购与扩军"),
+            (r"收购", "收购动态"),
             (r"交易市场|报价", "{who}交易动态"),
             (r"解约|终止合作", "{who}代言解约"),
             (r"赛季报销|十字韧带", "{who}赛季报销"),
@@ -3142,6 +3267,13 @@ def _cn_subhead(title, who):
             (r"提前续约|亿美元.{0,6}续约|续约.{0,10}亿美元", "{who}续约"),
             (r"重罚|没收.{0,8}首轮|规避工资帽", "{who}遭联盟重罚"),
             (r"暂时离队|暂离|商讨分道", "{who}暂离"),
+            (r"MVP榜", "MVP榜更新"),
+            (r"实力榜", "球队实力榜"),
+            (r"新秀榜", "新秀榜更新"),
+            (r"周最佳|月最佳", "周最佳公布"),
+            (r"名人堂", "名人堂动态"),
+            (r"扩军", "扩军官宣"),
+            (r"解除.{0,12}职务", "{who}管理层变动"),
             (r"安踏|李宁|361|匹克", "{who}签约中国品牌"),
             (r"签约|续约|加盟", "{who}签约动态")):
         if re.search(pat, title):
@@ -3312,6 +3444,9 @@ def fetch_star_news(hours=72, limit=10, finals=None, upcoming=None,
         log(f"腾讯体育联盟资讯抓取失败，本期跳过: {e}")
     # NBA中国官方（官方消息权重顶格，官宣以官方源为准）
     team += fetch_nba_china_official(cutoff)
+    # 语鲸 NBAToday 官方公众号（2026-12-26 接入：官方榜单/官宣
+    # 独有内容补池，版面来源显示 NBA官方）
+    team += fetch_lingowhale_nbatoday(cutoff, anchor)
     if articles is None:
         if not (star or team):
             return None
