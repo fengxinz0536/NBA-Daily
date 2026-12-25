@@ -558,13 +558,25 @@ def fetch_results(report_date):
     """按战报日期（北京时间）确定赛果日与预告日。
 
     目标赛果日 = 美东 report_date-1（北京时间当天凌晨至上午打完的比赛）。
-    该日无完赛时回退最近完赛日并标记 stale；预告取美东 report_date
-    当晚（北京时间次日凌晨）未开赛的比赛，没有则往后找最近一天。
+    该日赛程为空（圣诞夜/全明星周末等联盟休战日）→ 按无比赛日出刊，
+    绝不回退重发上一比赛日赛果（2026-12-25 期险些重发 12-23 的 15 场）；
+    该日有赛程但尚无完赛（提前手动运行）→ 回退最近完赛日并标记 stale。
+    预告取美东 report_date 当晚（北京时间次日凌晨）未开赛的比赛，
+    没有则往后找最近一天。
     返回 dict：game_day/finals/pending/stale_days/upcoming_day/upcoming。
     """
     target_day = report_date - timedelta(days=1)
     game_day, finals, pending, stale = None, [], 0, 0
-    for back in range(0, 5):
+    target_games = fetch_scoreboard(target_day)
+    log(f"赛果候选日 美东{target_day}：共 {len(target_games)} 场，"
+        f"已完赛 {sum(1 for g in target_games if g['completed'])} 场")
+    if not target_games:
+        # 联盟休战日：无比赛日出刊（01/02 改资讯、04 待命+下一场、
+        # 06 圣诞大战预告），不拿上一比赛日冒充本期赛果。
+        game_day, finals, stale, pending = target_day, [], 0, 0
+        log(f"目标比赛日美东{target_day}赛程为空，联盟休战日，"
+            "按无比赛日处理，本期以联盟/球星资讯为主")
+    for back in range(0, 5) if game_day is None else ():
         day = target_day - timedelta(days=back)
         games = fetch_scoreboard(day)
         done = [g for g in games if g["completed"]]
@@ -1498,12 +1510,12 @@ def _rsshub_weibo(uid):
 
     2026-12-24 两新源全失败根源：名义三实例实际只有一个活实例，
     且瞬时超时零重试。超时/5xx 同实例重试2次（退避3s/8s），
-    403/404 立即熔断；整轮预算90s，三源共用熔断集与UID缓存。"""
+    403/404 立即熔断；整轮预算180s（2026-12-25实测9个微博号单号5-13s，90s会误杀后排），三源共用熔断集与UID缓存。"""
     import time as _time
     if uid in _RSSHUB_CACHE:
         return _RSSHUB_CACHE[uid]
     if _RSSHUB_DEADLINE[0] is None:
-        _RSSHUB_DEADLINE[0] = _time.monotonic() + 90
+        _RSSHUB_DEADLINE[0] = _time.monotonic() + 180
     errors = []
     for base in _rsshub_bases():
         if base in _RSSHUB_DEAD:
@@ -1511,7 +1523,7 @@ def _rsshub_weibo(uid):
             continue
         for attempt, timeout in enumerate(((5, 25), (5, 15), (5, 15))):
             if _time.monotonic() > _RSSHUB_DEADLINE[0]:
-                errors.append("RSSHub整轮预算90s耗尽")
+                errors.append("RSSHub整轮预算180s耗尽")
                 raise RuntimeError("; ".join(errors))
             try:
                 resp = requests.get(f"{base}/weibo/user/{uid}",
@@ -4326,8 +4338,8 @@ def template_narrative(report_date, data):
 
     # 01 今日赛果（无比赛日改为资讯导语，不冒充赛果）
     if n == 0:
-        sec1_head = "今日无比赛：季后赛间隙/休赛期，资讯先行"
-        sec1_intro = ("这个比赛日全联盟没有安排比赛（或比赛尚未开打），"
+        sec1_head = "今日无比赛：联盟休战，资讯先行"
+        sec1_intro = ("这个比赛日全联盟没有安排比赛，"
                       "本期以球星场外资讯、联盟动态与球迷话题为主，"
                       "篇幅与有比赛日保持一致；下一比赛日赛程见明日预告。")
     else:
