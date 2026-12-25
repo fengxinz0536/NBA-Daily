@@ -1496,19 +1496,37 @@ def _parse_tencent_titles(page):
 _RSSHUB_DEAD = set()
 _RSSHUB_DEADLINE = [None]
 _RSSHUB_CACHE = {}
+_RSSHUB_HEALTH = {}  # base -> [成功数, 失败数]（本轮健康缓存）
 
 
 def _rsshub_bases():
     env = [b.strip().rstrip("/") for b in
            os.environ.get("RSSHUB_BASES", "").split(",") if b.strip()]
+    # 2026-12-26 实测 16 个公共实例：woodland 与 ktachibana 两家
+    # 微博路由返回有效 RSS，其余 403/503/连接失败；活实例排前
     defaults = globals().get("_RSSHUB_DEFAULT_BASES") or [
-        "https://rsshub.woodland.cafe", "https://rsshub.app",
+        "https://rsshub.woodland.cafe",
+        "https://rsshub.ktachibana.party",
+        "https://rsshub.app",
         "https://rsshub.rssforever.com"]
     seen, out = set(), []
     for b in env + list(defaults):  # env优先、默认补后（自建挂了有兜底）
         if b not in seen:
             seen.add(b); out.append(b)
-    return out
+    # 健康缓存排序：本轮成功过的实例排前、失败多的靠后，快速切换
+    # 不再每次从死实例开始试（2026-12-26 来源优化）
+    def _health_key(b):
+        ok, bad = _RSSHUB_HEALTH.get(b, (0, 0))
+        return (0 if ok else 1, bad, out.index(b))
+    return sorted(out, key=_health_key)
+
+
+def _rsshub_health_note():
+    if not _RSSHUB_HEALTH:
+        return "本轮未调用"
+    return "，".join(
+        f"{b.split('//')[-1]}成功{ok}/失败{bad}"
+        for b, (ok, bad) in sorted(_RSSHUB_HEALTH.items()))
 
 
 def _rsshub_weibo(uid):
@@ -1542,8 +1560,10 @@ def _rsshub_weibo(uid):
                 _RSSHUB_DEAD.add(base)
                 break
             if resp.status_code == 200 and b"<rss" in resp.content[:300]:
+                _RSSHUB_HEALTH.setdefault(base, [0, 0])[0] += 1
                 _RSSHUB_CACHE[uid] = resp.content
                 return resp.content
+            _RSSHUB_HEALTH.setdefault(base, [0, 0])[1] += 1
             errors.append(f"{base} {resp.status_code}")
             if resp.status_code in (403, 404):
                 _RSSHUB_DEAD.add(base)
@@ -1593,6 +1613,11 @@ def _fetch_tencent_titles():
                 text = _quote_clean(item.findtext("description") or "").replace("楊瀚森", "杨瀚森")
                 if len(text) < 10 or "转发" in text or text[:40] in seen:
                     continue
+                # 腾讯微博宣传内容过滤（2026-12-26）：只留事件/资讯
+                if re.search(r"宣传片|混剪|集锦|预告片|花絮|海报|壁纸|"
+                             r"抽奖|购票|会员|直播预告|回放|五佳球|"
+                             r"十佳球|高光时刻|精彩瞬间", text):
+                    continue
                 try:
                     when = parsedate_to_datetime(
                         item.findtext("pubDate") or "")
@@ -1638,6 +1663,9 @@ def _parse_nba_china_rss(xml_bytes, cutoff):
         text = title if len(title) >= 10 else desc
         if len(text) < 10 or "转发" in desc:
             continue
+        if re.search(r"宣传片|混剪|集锦|预告片|花絮|海报|壁纸|抽奖|"
+                     r"购票|五佳球|十佳球|高光时刻|精彩瞬间", text):
+            continue  # 官方宣传内容不进资讯池
         try:
             when = parsedate_to_datetime(item.findtext("pubDate") or "")
             if when.tzinfo is None:
@@ -1706,10 +1734,17 @@ def fetch_chinese_cn_news(hours=72, limit=3, report_date=None):
     pool = []
     for label, fn, arg in (("直播吧", _fetch_zhibo8_cn_news, cutoff_date),
                            ("虎扑", _fetch_hupu_cn_news, cutoff),
-                           ("新浪体育", _fetch_sina_cn_news, cutoff_date),
-                           ("腾讯体育", _fetch_tencent_cn_news, cutoff_date)):
+                           ("腾讯体育", _fetch_tencent_cn_news, cutoff_date),
+                           ("新浪体育", _fetch_sina_cn_news, cutoff_date)):
         try:
             got = fn(arg)
+            if label == "新浪体育" and pool:
+                # 新浪降级：与主源同题（同球员同标题）不重复占位
+                _seen = {(i["player"], _title_key(i["headline"]))
+                         for i in pool}
+                got = [i for i in got
+                       if (i["player"], _title_key(i["headline"]))
+                       not in _seen]
             pool += got
             note_source(f"{label}(中国球员)", f"抓取成功，候选{len(got)}条")
             log(f"中国球员中文新闻源 {label}：候选 {len(got)} 条"
@@ -2342,17 +2377,110 @@ def trade_summary_cn(headline, description, label):
 _NEWS_CACHE = None
 
 
+def _espn_pool_minimal(articles):
+    """ESPN 文章精简字段（落盘拼池用，控制归档注释体积）。"""
+    out = []
+    for a in articles or []:
+        out.append({
+            "headline": a.get("headline", ""),
+            "description": (a.get("description") or "")[:300],
+            "published": a.get("published", ""),
+            "categories": [{"description": c.get("description", "")}
+                           for c in a.get("categories") or []],
+            "links": {"web": {"href": ((a.get("links") or {})
+                                       .get("web") or {}).get("href", "")}},
+        })
+    return out
+
+
+def _load_espn_archive_pool(out_dir="nba", keep_hours=96):
+    """从往期归档 HTML 注释读 ESPN 新闻池（2026-12-26 来源优化）。
+
+    ESPN news 50 条只覆盖约 18h，72h 窗口后半段靠中文源。workflow
+    只提交 nba/*.html/png，改不了 workflow 加状态文件，故池子随
+    归档 HTML 注释落盘、次日 checkout 后读回拼池——零 workflow 改动。
+    """
+    import base64
+    pool, seen = [], set()
+    try:
+        files = sorted(Path(out_dir).glob("nba-*.html"))[-3:]
+    except Exception:  # noqa: BLE001
+        return []
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=keep_hours)
+    for f in files:
+        try:
+            m = re.search(r"ESPN新闻池=([A-Za-z0-9+/=]+)",
+                          f.read_text(encoding="utf-8", errors="ignore"))
+            if not m:
+                continue
+            arts = json.loads(base64.b64decode(m.group(1)).decode())
+        except Exception:  # noqa: BLE001 旧归档无池/损坏静默跳过
+            continue
+        for a in arts:
+            key = a.get("headline", "")
+            if not key or key in seen:
+                continue
+            try:
+                when = datetime.strptime(
+                    a.get("published", ""), "%Y-%m-%dT%H:%M:%SZ"
+                ).replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+            if when < cutoff:
+                continue
+            seen.add(key)
+            pool.append(a)
+    return pool
+
+
+def _espn_pool_comment():
+    """本期 ESPN 池（新抓+往期拼池）编码进归档注释供次日读回。"""
+    import base64
+    if not _NEWS_CACHE:
+        return ""
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=96)
+    keep = []
+    for a in _espn_pool_minimal(_NEWS_CACHE):
+        try:
+            when = datetime.strptime(
+                a.get("published", ""), "%Y-%m-%dT%H:%M:%SZ"
+            ).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if when >= cutoff:
+            keep.append(a)
+    if not keep:
+        return ""
+    raw = json.dumps(keep[:120], ensure_ascii=False).encode()
+    return "ESPN新闻池=" + base64.b64encode(raw).decode()
+
+
 def fetch_news_articles():
-    """ESPN 新闻列表（进程内缓存，交易/球星/话题分类共用一次抓取）。失败返回 None。"""
+    """ESPN 新闻列表（进程内缓存）+ 往期归档池拼 72h。
+
+    失败时若有归档池仍返回池子（降级不空），全无返回 None。"""
     global _NEWS_CACHE
     if _NEWS_CACHE is not None:
         return _NEWS_CACHE
+    fresh = None
     try:
         data = fetch_json(NEWS_URL, params={"limit": 50})
+        fresh = data.get("articles") or []
     except Exception as e:  # noqa: BLE001
-        log(f"新闻抓取失败，本期省略新闻类板块: {e}")
+        log(f"ESPN 新闻抓取失败，尝试归档池降级: {e}")
+    pool = _load_espn_archive_pool()
+    if fresh is None and not pool:
         return None
-    _NEWS_CACHE = data.get("articles") or []
+    merged, seen = [], set()
+    for a in (fresh or []) + pool:
+        key = a.get("headline", "")
+        if key and key not in seen:
+            seen.add(key)
+            merged.append(a)
+    _NEWS_CACHE = merged
+    note_source("ESPN新闻池",
+                f"新抓{len(fresh or [])}条+归档池{len(pool)}条"
+                f"拼得{len(merged)}条")
     return _NEWS_CACHE
 
 
@@ -2820,6 +2948,16 @@ def _score_news_item(item, context_teams=(), anchor=None):
     if re.search(r"心碎|痛苦倒地|狂笑|嘲讽|震撼|为何|若无|会是多少|假如|"
                  r"旧将|回忆|此前|曾考虑", text):
         score -= 20
+    # 标题党降权（2026-12-26 来源优化：直播吧感叹/问号标题占39%）：
+    # 感叹问号越多扣越多，悬念式措辞再扣；大事靠事件分仍能入选，
+    # 但同事件时干净标题优先作代表条
+    _marks = len(re.findall(r"[！!？?]", item.get("headline", "")))
+    if _marks:
+        score -= min(24, 7 * _marks)
+    if re.search(r"怎么回事|居然|竟然|没想到|万万没想到|太离谱|炸了|"
+                 r"破防|蚌埠|泪目|封神|杀疯|天塌|官宣了|来了来了",
+                 item.get("headline", "")):
+        score -= 12
     when = item.get("when")
     if when is not None:
         age_h = max(0.0, (anchor - when).total_seconds() / 3600)
@@ -2926,16 +3064,23 @@ def fetch_article_body(link, timeout=8):
         return ""
 
 
-def enrich_top_items(items, topn=15):
-    """评分后 Top 候选抓正文填 description（审计4），单条超时 8s。"""
+def enrich_top_items(items, topn=20):
+    """评分后 Top 候选抓正文填 description（审计4；2026-12-26
+    来源优化：15->20 条、5 线程并行、单条超时 6s，覆盖率提升
+    且总耗时不涨）。"""
+    todo = [i for i in (items or [])[:topn]
+            if not i.get("description") and i.get("link")]
     got = 0
-    for item in (items or [])[:topn]:
-        if item.get("description") or not item.get("link"):
-            continue
-        body = fetch_article_body(item["link"])
-        if body:
-            item["description"] = body
-            got += 1
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            bodies = list(ex.map(
+                lambda i: fetch_article_body(i["link"], timeout=6), todo))
+        for item, body in zip(todo, bodies):
+            if body:
+                item["description"] = body
+                got += 1
+    note_source("正文补抓", f"Top{topn}候选中{got}条已填正文首段")
     if got:
         log(f"正文补抓：{got} 条候选已填正文首段")
     return items
@@ -3060,7 +3205,13 @@ def _cn_star_items(source, titles, cutoff, anchor=None):
     return star[:30], team[:30]
 
 
-def _sina_star_items(cutoff, anchor=None):
+def _title_key(title):
+    """标题归一键（新浪降级去重：与直播吧/虎扑同题只留主源）。"""
+    return re.sub(r"[\s，。！？!?：:；;、·\-—（）()【】\[\]]", "",
+                  title or "")
+
+
+def _sina_star_items(cutoff, anchor=None, known_keys=None):
     """新浪体育中文动态（03）；失败静默返回空桶并记录源状态。"""
     try:
         titles = _fetch_sina_titles()
@@ -3068,9 +3219,16 @@ def _sina_star_items(cutoff, anchor=None):
         note_source("新浪体育(联盟资讯)", f"抓取失败: {e}")
         log(f"新浪体育标题抓取失败，本期跳过该源: {e}")
         return [], []
-    star, team = _cn_star_items("新浪体育", titles, cutoff, anchor)
+    # 新浪降级（2026-12-26 审计：19/20 与直播吧重复）：只保留
+    # 直播吧/虎扑没有的独有标题进候选，不占配额；主职比分互校
+    if known_keys is not None:
+        uniq = [t for t in titles if _title_key(t[0]) not in known_keys]
+    else:
+        uniq = titles
+    star, team = _cn_star_items("新浪体育", uniq, cutoff, anchor)
     note_source("新浪体育(联盟资讯)",
-                f"标题{len(titles)}条，候选球星{len(star)}/球队{len(team)}条")
+                f"标题{len(titles)}条，独有{len(uniq)}条，"
+                f"候选球星{len(star)}/球队{len(team)}条（降级互校源）")
     log(f"新浪体育联盟资讯候选：球星 {len(star)} 条、球队 {len(team)} 条"
         f"{[i['headline'][:24] for i in (star + team)[:3]]}")
     return star, team
@@ -3088,8 +3246,15 @@ def _zhibo8_hupu_star_items(cutoff, anchor=None):
             log(f"{source}联盟资讯标题抓取失败，本期跳过该源: {e}")
             continue
         s_items, t_items = _cn_star_items(source, titles, cutoff, anchor)
+        _fresh = ""
+        if titles:
+            _newest = max(t[1] for t in titles)
+            _age = (anchor - _newest).total_seconds() / 3600
+            _fresh = f"，最新标题约{_age:.0f}小时前"
+            if source == "虎扑" and _age > 12:
+                _fresh += "（时效偏旧，靠直播吧补新）"
         note_source(f"{source}(联盟资讯)",
-                    f"标题{len(titles)}条，候选球星{len(s_items)}/球队{len(t_items)}条")
+                    f"标题{len(titles)}条{_fresh}，候选球星{len(s_items)}/球队{len(t_items)}条")
         log(f"{source}联盟资讯候选：球星 {len(s_items)} 条、球队 {len(t_items)} 条")
         star += s_items
         team += t_items
@@ -3119,8 +3284,14 @@ def fetch_star_news(hours=72, limit=10, finals=None, upcoming=None,
     # 失败时中文源仍可独立支撑 03 板块。2026-12-20 新浪条目未入选：
     # 旧排序按时间倒序，ESPN 精确时间戳压过新浪的当日零点时间，
     # 中文条沉底；现改为中文源优先排序（见下方 sort）。
-    sina_star, sina_team = _sina_star_items(cutoff, anchor)
     cn_star, cn_team = _zhibo8_hupu_star_items(cutoff, anchor)
+    _known = {_title_key(i["headline"]) for i in cn_star + cn_team}
+    try:
+        _known |= {_title_key(t[0]) for t in _fetch_zhibo8_titles()}
+        _known |= {_title_key(t[0]) for t in _fetch_hupu_titles()}
+    except Exception:  # noqa: BLE001 主源失败时新浪独有判定放宽
+        pass
+    sina_star, sina_team = _sina_star_items(cutoff, anchor, _known)
     star += sina_star + cn_star
     team += sina_team + cn_team
     # 腾讯体育（2026-12-23 新增源）
@@ -3193,7 +3364,7 @@ def fetch_star_news(hours=72, limit=10, finals=None, upcoming=None,
     topic = cluster_news_items(topic)
     # 评分后 Top 候选抓正文首段（审计4）
     enrich_top_items(sorted(star + team, key=lambda x: -x.get("score", 0)),
-                     topn=15)
+                     topn=20)
     note_source("ESPN(联盟资讯)",
                 f"候选球星{sum(1 for i in star if i['source']=='ESPN')}/"
                 f"球队{sum(1 for i in team if i['source']=='ESPN')}/"
@@ -3538,6 +3709,18 @@ def fetch_real_quotes(topic_rss, star_news, finals=None, scorers=None,
         weibo_q = fetch_weibo_quotes(finals, scorers, hours=hours, upcoming=upcoming)
     except Exception as e:  # noqa: BLE001
         log(f"微博引语抓取异常，跳过: {e}")
+    if not weibo_q and len(hupu_q) < 3:
+        # 微博三路降级时虎扑补位（多抓热帖），引语不留空
+        try:
+            extra = fetch_hupu_quotes(finals, scorers, hours=hours,
+                                      max_threads=8, upcoming=upcoming)
+            seen_q = {(q["author"], q["quote"][:40]) for q in hupu_q}
+            hupu_q += [q for q in extra
+                       if (q["author"], q["quote"][:40]) not in seen_q]
+            note_source("引语降级补位",
+                        f"微博无候选，虎扑扩抓至{len(hupu_q)}条")
+        except Exception as e:  # noqa: BLE001
+            log(f"虎扑引语补位抓取异常，跳过: {e}")
     # 微博大V与虎扑高亮混合入选，避免单一来源占满候选池；
     # 候选池放大，背景过滤后递补（审计8）
     quotes = weibo_q[:3] + hupu_q[:3] + weibo_q[3:] + hupu_q[3:]
@@ -6227,7 +6410,8 @@ def build_html(report_date, data, nar):
         f"sec3入选(事件:分数:来源): {esc(_sel_text)}；"
         f"校验剔除={nar.get('validation_removed', 0)}；"
         f"英文残留告警={esc(','.join(_eng) or '无')}；"
-        f"未映射译名={esc(','.join(sorted(_UNMAPPED_NAMES)) or '无')} -->")
+        f"未映射译名={esc(','.join(sorted(_UNMAPPED_NAMES)) or '无')}；"
+        f"{_espn_pool_comment()} -->")
     return "\n".join(parts)
 
 
@@ -6325,10 +6509,34 @@ def collect_data(report_date):
         f"话题 {len(star_news['topic']) if star_news else 0}+RSS{len(topic_rss)} 条，"
         f"杨瀚森有消息={yang['has_news']}，海外中国球员资讯 {len(chinese_players)} 条，"
         f"预告 {len(upcoming)} 场（美东{result['upcoming_day']}）")
+    note_source("RSSHub实例健康", _rsshub_health_note())
+    note_source("源贡献汇总", _source_contribution_summary(data))
     if SOURCE_STATUS:
         log("数据源状态摘要：" + "；".join(
             f"{k}={v}" for k, v in SOURCE_STATUS.items()))
     return data
+
+
+def _source_contribution_summary(data):
+    """每源实际贡献（候选入桶数）进归档注释，长期零贡献可识别
+    并自动降权（新浪已降级互校、腾讯宣传过滤后观察）。"""
+    from collections import Counter
+    cnt = Counter()
+    sn = data.get("star_news") or {}
+    for bucket in ("star", "team", "topic"):
+        for i in sn.get(bucket) or []:
+            for src in i.get("sources") or [i.get("source", "")]:
+                if src:
+                    cnt[src] += 1
+    for i in data.get("chinese_players") or []:
+        if i.get("source"):
+            cnt[i["source"]] += 1
+    for q in data.get("quotes") or []:
+        if q.get("source"):
+            cnt[q["source"]] += 1
+    if not cnt:
+        return "无候选"
+    return "，".join(f"{k}{v}条" for k, v in cnt.most_common())
 
 
 # ---------- 渲染长图 ----------

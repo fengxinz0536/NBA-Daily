@@ -181,7 +181,7 @@ def test_source_lines_loomy_only():
     body = html.split("<!--")[0]
     for expect in ("新浪体育 · 虎扑 · 直播吧（1场客主与比分三站一致）",
                    "虎扑 · 直播吧赛后报道与球员数据",
-                   "NBA官方 · 虎扑 · 直播吧NBA资讯 · Shams／队记报道",
+                   "虎扑 · 直播吧NBA资讯",  # 03来源行按实际入选动态生成
                    "信息来源：新浪体育NBA、虎扑NBA、直播吧与直播吧NBA资讯"):
         assert expect in body, expect
     for banned in ("ESPN", "github.com", "生成时间", "Prime Video"):

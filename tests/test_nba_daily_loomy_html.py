@@ -50,7 +50,7 @@ def test_game_note_full_line_and_record():
                  "SAC": {"streak_n": -1, "seed": 14, "conf": "西部",
                          "record": "4-23"}}
     note = nd.game_note(_game(), standings)
-    assert "字母哥33+10+6+6帽" in note
+    assert "字母哥" not in note  # 01极简注记，球员数据移02（12-24 loomy版）
     assert "国王跌至4胜23负" in note
 
 

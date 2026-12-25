@@ -419,7 +419,7 @@ def test_sec5_quote_must_be_substring(monkeypatch):
 
 def test_filler_budget_drives_target():
     assert nd.filler_budget(10, True)["sec3"] == nd.sec3_target(10, True)
-    assert nd.filler_budget(0, True)["sec3"] > nd.filler_budget(10, True)["sec3"]
+    assert nd.filler_budget(0, True)["sec3"] == 6  # 休战日上限6不注水（12-25 loomy版）
 
 
 # ---- 16 连胜=1 弱表述 + 英文残留 ----
