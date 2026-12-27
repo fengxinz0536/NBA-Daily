@@ -29,7 +29,7 @@ class TestClassify(unittest.TestCase):
 class TestSourceWhitelist(unittest.TestCase):
     def test_display_source(self):
         self.assertEqual(nd.display_source("直播吧、ESPN", "sec3"), "直播吧")
-        self.assertEqual(nd.display_source("腾讯体育"), "")
+        self.assertEqual(nd.display_source("腾讯体育"), "腾讯体育")  # 12-28腾讯网站接入
         self.assertEqual(nd.display_source("NBA中国官方"), "NBA官方")
         self.assertEqual(nd.display_source("ESPN比赛数据"), "")
 
@@ -95,7 +95,8 @@ class TestRsshubRetry(unittest.TestCase):
                 return Resp(200, b"<rss>ok</rss>")
             return Resp(403)
 
-        with mock.patch.object(nd.requests, "get", fake_get), \
+        with mock.patch.object(nd, "RSSHUB_ENABLED", True), \
+                mock.patch.object(nd.requests, "get", fake_get), \
                 mock.patch("time.sleep", lambda *_: None):
             out = nd._rsshub_weibo("12345")
         self.assertEqual(out, b"<rss>ok</rss>")
