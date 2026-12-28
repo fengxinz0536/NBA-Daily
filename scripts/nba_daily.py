@@ -151,7 +151,7 @@ PLAYER_CN = {
     "Kevin Durant": "杜兰特", "Devin Booker": "布克",
     "Bradley Beal": "比尔", "Jalen Green": "杰伦·格林",
     "Dillon Brooks": "狄龙·布鲁克斯", "Nikola Jokic": "约基奇",
-    "Jamal Murray": "贾马尔·穆雷", "Aaron Gordon": "阿隆·戈登",
+    "Jamal Murray": "默里", "Aaron Gordon": "阿隆·戈登",
     "Michael Porter Jr.": "小迈克尔·波特", "Russell Westbrook": "威斯布鲁克",
     "Christian Braun": "布劳恩", "Cameron Johnson": "卡梅伦·约翰逊",
     "Shai Gilgeous-Alexander": "亚历山大", "Jalen Williams": "杰伦·威廉姆斯",
@@ -194,7 +194,7 @@ PLAYER_CN = {
     "Kawhi Leonard": "莱昂纳德", "James Harden": "哈登",
     "Ivica Zubac": "祖巴茨", "Domantas Sabonis": "萨博尼斯",
     "Zach LaVine": "拉文", "DeMar DeRozan": "德罗赞",
-    "Keegan Murray": "基根·穆雷", "Lauri Markkanen": "马尔卡宁",
+    "Keegan Murray": "基根·默里", "Lauri Markkanen": "马尔卡宁",
     "Keyonte George": "基昂特·乔治", "Walker Kessler": "凯斯勒",
     "Deni Avdija": "阿夫迪亚", "Shaedon Sharpe": "夏普",
     "Scoot Henderson": "亨德森", "Yang Hansen": "杨瀚森",
@@ -204,7 +204,7 @@ PLAYER_CN = {
     "Cam Thomas": "卡梅伦·托马斯", "Nic Claxton": "克拉克斯顿",
     "Kyle Anderson": "李凯尔", "Gary Payton II": "佩顿二世",
     "Tim Hardaway Jr.": "小蒂姆·哈达威", "Collin Sexton": "塞克斯顿",
-    "Dejounte Murray": "德章泰·穆雷", "Zion Williamson": "锡安",
+    "Dejounte Murray": "德章泰·默里", "Zion Williamson": "锡安",
     "Anthony Simons": "西蒙斯", "Malik Monk": "蒙克",
     "D'Angelo Russell": "拉塞尔", "Kyle Lowry": "洛瑞",
     "Chris Paul": "保罗",
@@ -249,7 +249,7 @@ PLAYER_CN = {
     "Jonathan Isaac": "艾萨克", "Goga Bitadze": "比塔泽",
     "Tristan da Silva": "达席尔瓦", "Anthony Black": "安东尼·布莱克",
     "Scoot Henderson": "亨德森", "Dalano Banton": "班顿",
-    "Jabari Walker": "贾巴里·沃克", "Kris Murray": "克里斯·穆雷",
+    "Jabari Walker": "贾巴里·沃克", "Kris Murray": "克里斯·默里",
     "Cody Williams": "科迪·威廉姆斯", "Brice Sensabaugh": "森萨博",
     "Isaiah Collier": "科利尔", "Kyle Filipowski": "菲利波夫斯基",
     "Ben Simmons": "本·西蒙斯", "Cam Johnson": "卡梅伦·约翰逊",
@@ -271,6 +271,8 @@ PLAYER_CN = {
     "Ray Allen": "雷·阿伦", "Reggie Miller": "雷吉·米勒",
     "Gary Payton": "加里·佩顿", "Gary Trent": "加里·特伦特",
     "Robert Williams III": "罗威", "Robert Williams": "罗威",
+    # 2026-12-28 loomy 译名对齐：伦德博格（音译兜底曾拼成勒恩德博尔格）
+    "Yaxel Lendeborg": "伦德博格", "Iffe Lundberg": "伦德博格",
 }
 
 
@@ -340,6 +342,13 @@ _CV_CN = {"do": "多", "ma": "马", "jo": "乔", "to": "托", "fe": "费",
 def cn_names_in_text(text):
     """正文里已知英文球员名替换为中文译名（历史名残留拦截）。"""
     t = text or ""
+    # 旧译名/音译兜底怪名归一到常用译名（2026-12-28 loomy 对比）
+    for _old, _new in (("勒恩德博尔格", "伦德博格"),
+                       ("贾马尔·穆雷", "默里"), ("贾马尔·默里", "默里"),
+                       ("基根·穆雷", "基根·默里"),
+                       ("德章泰·穆雷", "德章泰·默里"),
+                       ("克里斯·穆雷", "克里斯·默里")):
+        t = t.replace(_old, _new)
     for en, cn in sorted(PLAYER_CN.items(), key=lambda kv: -len(kv[0])):
         if en in t:
             t = re.sub(rf"(?<![A-Za-z]){re.escape(en)}(?![A-Za-z])", cn, t)
@@ -1118,6 +1127,12 @@ def fetch_yang_hansen(finals, upcoming, report_date=None):
                     f"他{status}。")
         else:
             text = "本比赛日开拓者没有比赛，杨瀚森无出场数据。"
+        _ctx = yang_cn_context(report_date)
+        if _ctx and re.search(r"下放|混音|召回|官宣.{0,10}杨瀚森", _ctx):
+            # 下放发展联盟是当日大事，无比赛也不能整块省略
+            return {"text": (f"开拓者今日无比赛。据中文源报道，"
+                             f"{rewrite_cn(_ctx).rstrip('。')}。{text}"),
+                    "has_news": True}
         log("杨瀚森本日无比赛、无新消息，中国球员板块整块省略（不硬加）。")
         return {"text": text, "has_news": False}
     score_line = game_line(game)
@@ -1125,7 +1140,7 @@ def fetch_yang_hansen(finals, upcoming, report_date=None):
         data = fetch_json(SUMMARY_URL, params={"event": game["event_id"]})
     except Exception as e:  # noqa: BLE001
         log(f"杨瀚森数据抓取失败: {e}")
-        return {"text": (f"开拓者本场 {score_line}。杨瀚森个人数据接口"
+        return {"text": (f"本场{score_line}。杨瀚森个人数据接口"
                          f"未更新，暂无数据。{_yang_next_game(upcoming, report_date)}"),
                 "has_news": True}
     for team in (data.get("boxscore") or {}).get("players") or []:
@@ -1143,7 +1158,7 @@ def fetch_yang_hansen(finals, upcoming, report_date=None):
                         if inj and (not reason or reason == "教练决定"):
                             reason = inj["reason"]
                         suffix = f"（{reason}）" if reason else "（教练决定）"
-                        text = f"开拓者本场 {score_line}。杨瀚森未出场{suffix}。"
+                        text = f"本场{score_line}。杨瀚森未出场{suffix}。"
                         if inj and inj["return_date"]:
                             text += f"伤病名单预计 {inj['return_date']} 复出。"
                         text += _yang_next_game(upcoming, report_date)
@@ -1152,7 +1167,7 @@ def fetch_yang_hansen(finals, upcoming, report_date=None):
                     _dur, _bg = _yang_play_context(data)
                     _min = _dur or f"{stats.get('MIN', '?')}分钟"
                     _text = (
-                        f"开拓者本场 {score_line}，杨瀚森出场{_min}，"
+                        f"本场{score_line}，杨瀚森出场{_min}，"
                         f"得到{stats.get('PTS', '?')}分、{stats.get('REB', '?')}篮板、"
                         f"{stats.get('AST', '?')}助攻、{stats.get('BLK', '?')}盖帽，"
                         f"投篮{stats.get('FG', '?')}，正负值{stats.get('+/-', '?')}。")
@@ -1162,13 +1177,13 @@ def fetch_yang_hansen(finals, upcoming, report_date=None):
                     return {"text": _text, "has_news": True}
     inj = fetch_yang_injury()
     if inj:
-        text = (f"开拓者本场 {score_line}。杨瀚森未进入本场出场名单，"
+        text = (f"本场{score_line}。杨瀚森未进入本场出场名单，"
                 f"伤病名单状态为{inj['status']}（{inj['reason']}），无个人数据。")
         if inj["return_date"]:
             text += f"预计 {inj['return_date']} 复出。"
         text += _yang_next_game(upcoming, report_date)
         return {"text": text, "has_news": True}
-    return {"text": (f"开拓者本场 {score_line}。杨瀚森未进入本场出场名单，"
+    return {"text": (f"本场{score_line}。杨瀚森未进入本场出场名单，"
                      f"无个人数据。{_yang_next_game(upcoming, report_date)}"),
             "has_news": True}
 
@@ -1226,6 +1241,9 @@ CHINESE_PLAYERS = [
     # 将加盟塞尔维亚梅加（KK Mega Basket），尚待俱乐部官宣；U17世青赛
     # 场均3.6盖帽。只追踪真实资讯，不把传闻写成官宣。
     ("赵博新", ("Zhao Boxin", "Boxin Zhao"), "留洋塞尔维亚梅加青年队"),
+    # 2026-12-28 loomy 有、我们漏：刘浩鑫美高 Link Academy 邀请赛；
+    # 已核实（虎扑留洋周报/上海久事送四名青年赴美高，Link Academy）
+    ("刘浩鑫", ("Liu Haoxin", "Haoxin Liu"), "美高Link Academy"),
 ]
 CHINESE_NEWS_SOURCES = [
     ("WNBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/news"),
@@ -1323,6 +1341,30 @@ def _cn_news_items(title, source, when, link):
     return [item] if item else []
 
 
+_WOMEN_TRACKED_CN = {"李月汝", "韩旭", "李梦", "杨舒予", "王思雨",
+                     "张王来", "张子宇", "邓雨婷", "冉珂嘉", "张笑",
+                     "王芙蕖", "邹雨霏"}
+
+
+def _uncertain_women_item(player, text, league=""):
+    """女篮宁缺毋滥（2026-12-28「王思雨？WNBL某球员与主教练不和」
+    身份带问号、无比赛数据占保位）：身份不确定且无单场数据/官宣
+    的女篮条直接过滤，不占保位名额。"""
+    t = text or ""
+    is_women = (player in _WOMEN_TRACKED_CN
+                or bool(re.search(r"WNBL|WNBA|女篮", league + t)))
+    if not is_women:
+        return False
+    uncertain = bool(re.search(
+        r"[？?]|某球员|某女篮|疑似|传闻|不和|考虑.{0,6}回国|提前回国", t))
+    if not uncertain:
+        return False
+    has_fact = bool(re.search(
+        r"\d+\s*分|\d+\s*篮板|\d+\s*助攻|两双|三双|首发|出战\d|"
+        r"官宣|正式签约|正式加盟|官方宣布", t))
+    return not has_fact
+
+
 def _cn_news_item(title, source, when, link):
     """标题命中追踪球员且非八卦类时组装资讯条目，否则 None。"""
     if not title or len(title) < 8 or _CN_NEWS_BAD.search(title):
@@ -1334,6 +1376,8 @@ def _cn_news_item(title, source, when, link):
     if not hits:
         return None
     cn, league = hits[0]
+    if _uncertain_women_item(cn, title, league):
+        return None  # 女篮身份不确定传闻不进04、不占保位
     # 条目实际联赛语境优先于球员静态联赛（曾凡博 CBA 条、杨舒予 WNBL 条）
     league = _league_context(title) or league
     # 评分取最高类别（不叠加，避免「谈+恢复」压过当日出战状态），
@@ -2154,13 +2198,26 @@ def yang_cn_context(report_date=None, hours=48):
             if _when is not None and not (
                     cutoff <= _when <= anchor + timedelta(hours=12)):
                 continue  # 72h 窗 + 锚定战报日（审计6）
-            if "杨瀚森" not in title or _CN_NEWS_BAD.search(title):
+            if _CN_NEWS_BAD.search(title):
+                continue
+            # 背景条标题未必带杨瀚森：克林根/罗威伤退是他的机会
+            # 背景、拓媒鸣不平是人味上下文（2026-12-28 两样都漏了）
+            _is_bg = bool(
+                re.search(r"(克林根|罗威).{0,14}(伤退|扭伤|缺阵|休战|"
+                          r"不会回归|伤情)", title)
+                or re.search(r"(拓媒|拓记|队记).{0,20}(吉祥物|鸣不平|"
+                             r"质疑|轮换|出场时间)", title)
+                or "不是球队吉祥物" in title or "不是吉祥物" in title)
+            if "杨瀚森" not in title and not _is_bg:
                 continue
             # 趣味向条目不进04正文（网友打趣/小狗训练/翻译梗）
             if re.search(r"网友打趣|小狗|狗狗|翻译|队医|趣闻|搞笑|梗", title):
                 continue
             score = 0
-            for pat, w in ((r"主帅|诺里|盛赞|夸|称赞", 30),
+            for pat, w in ((r"下放|混音|发展联盟", 42),
+                           (r"(克林根|罗威).{0,14}(伤退|扭伤|缺阵|休战)", 38),
+                           (r"吉祥物|鸣不平", 36),
+                           (r"主帅|诺里|盛赞|夸|称赞", 30),
                            (r"时隔\d+天|复出", 25),
                            (r"队记|拓记|拓媒|跟队", 22),
                            (r"轮换|出场时间|上场时间|质疑.{0,8}轮换|轮换顺位", 24),
@@ -2224,6 +2281,8 @@ def fetch_chinese_players(game_day, hours=48, limit=4, yang_has_news=False,
             for cn, ens, league in CHINESE_PLAYERS:
                 if cn in seen_players:
                     continue  # 已有 boxscore/中文新闻条，同一球员不重复
+                if _uncertain_women_item(cn, text, league):
+                    continue
                 if any(re.search(rf"\b{re.escape(en)}\b", text) for en in ens):
                     seen_headlines.add(headline)
                     seen_players.add(cn)
@@ -2238,7 +2297,11 @@ def fetch_chinese_players(game_day, hours=48, limit=4, yang_has_news=False,
                     break
     # 女篮/WNBL 保位在 cap 前（韩旭26+10曾被 NCAA 数据条挤掉，审计6）：
     # ESPN 补位条也纳入同一排序再截断
-    pool = items + espn_items
+    pool = [i for i in items + espn_items
+            if not _uncertain_women_item(
+                i.get("player", ""),
+                f"{i.get('headline', '')} {i.get('summary_cn', '')}",
+                i.get("league", ""))]
     # 同人去重：每名球员只留最高分一条（汇总拆条/多源曾致同人
     # 两行重复，2026-12-26/27）
     _best = {}
@@ -2355,6 +2418,7 @@ def normalize_sec4_paras(paras, data):
     out = []
     _seen_para = set()
     for para in paras or []:
+        para = re.sub(r"开拓者本场\s*开拓者", "本场开拓者", para)
         para = re.sub(r"（COACH'S DECISION）", "（教练决定）", para,
                       flags=re.IGNORECASE)
         para = re.sub(r"(据[^，。：]{2,12}报道[：:])\s*\1", r"\1", para)
@@ -3097,7 +3161,7 @@ EVENT_RULES = [
      r"head coach (fired|dismissed)|fires? (head )?coach"),
     ("重伤", 92, r"赛季报销|十字韧带|跟腱断裂|韧带撕裂|韧带断裂|半月板撕裂",
      r"season[- ]ending|torn acl|acl tear|ruptured achilles|out for the season"),
-    ("里程碑", 88, r"第\d{3,5}记三分|\d{4,5}分里程碑|里程碑|历史第\d|队史第\d|超越.{0,8}(队史|历史)",
+    ("里程碑", 88, r"第\d{3,5}记三分|\d{4,5}分里程碑|里程碑|历史第\d|队史第\d|超越.{0,8}(队史|历史)|突破\d{4,5}分|总得分.{0,8}\d{4,5}|生涯\d{4,5}分|20000分|2万分",
      r"milestone|all-time|passes .{0,20}for|surpasses"),
     ("交易升温", 78, r"交易升温|最为积极|积极追求|报价.{0,10}首轮|两个首轮|交易市场.{0,6}(升温|活跃)",
      r"trade talks|aggressively pursuing|offer.{0,20}first-round"),
@@ -3164,6 +3228,16 @@ def classify_event(text):
     # 伤退（东契奇伤退+圣诞大战悬念）高于普通伤情
     if re.search(r"伤退|不会回归|本场不会回归", t):
         return "伤情", 82
+    # 核磁检查是伤情大事保位（2026-12-28 库里右膝核磁+缺席太阳被漏）
+    if re.search(r"核磁|MRI|磁共振", t):
+        return "伤情", 86
+    # 交易申请保位（2026-12-28 里德申请交易被漏）
+    if re.search(r"申请交易|请求交易|希望被交易|要求交易|申请离队", t):
+        return "交易申请", 86
+    # 联盟总裁/投注类联盟大事（loomy 萧华谈投注）
+    if re.search(r"萧华|联盟总裁", t) and re.search(
+            r"投注|博彩|赌球|扩军|工资帽|劳资", t):
+        return "联盟动态", 74
     # 跟腱/十字韧带恢复期讨论不是新重伤（2026-12-25误判重伤112分）
     if re.search(r"(跟腱|十字韧带).{0,12}(恢复期|恢复时间|几个月|个月)", t) \
             and not re.search(r"赛季报销|再次断裂|新伤", t):
@@ -3316,8 +3390,98 @@ def _score_news_item(item, context_teams=(), anchor=None):
             score -= 60  # 时态过期条（德罗赞将缺席/特伦特计划重返）
         if _age > 48:
             score -= 40
+    # 话题/对比帖降权封顶（2026-12-28 弗拉格话题帖134分排第一，
+    # 挤掉库里核磁/浓眉里程碑/里德交易申请）：无具体大事事件的
+    # 对比/热议帖分数封顶48，只能补位不能占大事位
+    if re.search(r"对比|谁更强|谁更厉害|历史地位|话题|热议|"
+                 r"球迷.{0,8}(认为|觉得|热议)|新秀赛季.{0,6}对比",
+                 text) and item.get("event") not in (
+            "伤情", "重伤", "里程碑", "交易申请", "解约", "扩军官方",
+            "联盟重罚", "续约大合同"):
+        score = min(score, 48)
     item["score"] = score
     return score
+
+
+_CORE_EVENT_GROUPS = {
+    "伤情": "伤情", "明日缺阵": "伤情", "重伤": "伤情",
+    "解约": "去留", "签约": "去留", "暂离买断": "去留",
+    "合同": "去留", "交易申请": "交易", "交易升温": "交易",
+    "里程碑": "里程碑", "里程碑预警": "里程碑",
+    "品牌合作": "品牌", "代言中国": "品牌", "代言": "品牌",
+}
+
+
+def _core_event_group(event, text=""):
+    """事件归一化组（不看分类标签细节）：伤退/核磁/缺阵同组，
+    解约/签约/终止合同同组，里程碑/预警同组。"""
+    t = text or ""
+    if re.search(r"伤退|扭伤|核磁|MRI|缺阵|缺席|伤缺|报销|手术", t):
+        return "伤情"
+    if re.search(r"解约|终止合同|被裁|裁掉|签约|加盟|买断|重返|签回", t):
+        return "去留"
+    if re.search(r"申请交易|请求交易|交易升温|报价", t):
+        return "交易"
+    if re.search(r"里程碑|突破\d{4,5}分|20000分|2万分|纪录", t):
+        return "里程碑"
+    return _CORE_EVENT_GROUPS.get(event or "", event or "动态")
+
+
+def _item_persons(item):
+    """条目涉及的球员（归一到常用译名，含短名别名），不含球队。"""
+    if isinstance(item, str):
+        text = item
+        entities = _entities_in(text)
+    else:
+        text = f"{item.get('headline', '')} {item.get('description', '')} " \
+               f"{item.get('summary_cn', '')} {item.get('template_text', '')}"
+        entities = item.get("entities") or _entities_in(text)
+    players = set(PLAYER_CN.values())
+    persons = [e for e in entities if e in players]
+    # 短名直扫（特伦特/克林根等标题只写姓时 entities 可能漏）
+    for cn, aliases in PLAYER_ALIASES.items():
+        if cn in players and cn not in persons and any(
+                a in text for a in aliases):
+            persons.append(cn)
+    return persons
+
+
+def dedupe_sec3_entries(entries):
+    """03 硬去重：同人最多1条（人名归一化，不看分类标签）。
+    2026-12-28 克林根伤退/特伦特解约各占两格，分类不同聚类没合并。
+    返回 (保留列表, 剔除数)。"""
+    kept, seen_persons, removed = [], set(), 0
+    for entry in entries or []:
+        persons = set(_item_persons(entry))
+        if persons & seen_persons:
+            removed += 1
+            continue
+        kept.append(entry)
+        seen_persons |= persons
+    return kept, removed
+
+
+def dedupe_sec3_texts(items, fallback_items=(), target=6):
+    """LLM 组装后文本硬去重 + 模板补位：同人只留第一条，
+    剔除后从 fallback 里挑不重复的人补到 target。"""
+    kept, seen_persons = [], set()
+    for item in items or []:
+        persons = set(_item_persons(item))
+        if persons & seen_persons:
+            continue
+        kept.append(item)
+        seen_persons |= persons
+    for item in fallback_items or []:
+        if len(kept) >= target:
+            break
+        if item in kept:
+            continue
+        persons = set(_item_persons(item))
+        if persons & seen_persons:
+            continue
+        kept.append(item)
+        seen_persons |= persons
+    return kept[:target]
 
 
 def _cluster_key(item):
@@ -3369,13 +3533,16 @@ def cluster_news_items(items):
         target = None
         for mk in merged_order:
             cur = clusters[mk]
-            if (item.get("event") in ("解约", "重伤", "里程碑", "签约",
-                                      "合同", "暂离买断", "交易升温")
-                    and cur.get("event") in ("解约", "重伤", "里程碑",
-                                             "签约", "合同", "暂离买断",
-                                             "交易升温")
-                    and set(cur.get("entities") or [])
-                    & set(item.get("entities") or [])):
+            _ig = _core_event_group(
+                item.get("event"),
+                f"{item.get('headline', '')} {item.get('description', '')}")
+            _cg = _core_event_group(
+                cur.get("event"),
+                f"{cur.get('headline', '')} {cur.get('description', '')}")
+            if (_ig == _cg and _ig in ("伤情", "去留", "交易", "里程碑",
+                                       "品牌")
+                    and set(_item_persons(cur))
+                    & set(_item_persons(item))):
                 target = cur
                 break
         if target is None:
@@ -3859,6 +4026,8 @@ _RSSHUB_DEFAULT_BASES = ["https://rsshub.woodland.cafe",
                          "https://rsshub.app",
                          "https://rsshub.rssforever.com"]
 _QUOTE_BAD_WORDS = ["傻逼", "煞笔", "妈的", "尼玛", "卧槽", "挖槽",
+                    "我吃一坨", "吃一坨", "吃屎", "一坨", "草泥马",
+                    "他妈的", "去死", "傻X", "傻x", "脑残", "废物点心",
                     "http", "www.", "加微信", "私聊", "代购", "博彩"]
 
 
@@ -3949,6 +4118,18 @@ def fetch_hupu_quotes(finals, scorers, hours=48, max_threads=4, upcoming=None):
         replies = int(datum_m.group(1)) if datum_m else 0
         hits = sum(1 for k in kws if k != "NBA" and k in title)
         score = hits * 100 + min(replies, 500) / 10
+        # 当日焦点场次加权：险胜场/得分王所在场两队帖子优先抓
+        _f_teams = set()
+        for _g in finals or []:
+            if abs(int(_g["away"].get("score") or 0)
+                   - int(_g["home"].get("score") or 0)) <= 5:
+                _f_teams.update({_g["away"]["cn"], _g["home"]["cn"]})
+        for _sc in (scorers or [])[:3]:
+            _f_teams.add(_sc["team"])
+            if _sc.get("name") and any(
+                    v in title for v in _name_variants(_sc["name"])):
+                score += 60
+        score += 50 * sum(1 for t in _f_teams if t in title)
         if title.startswith("[赛后]"):
             score += 30
         if not finals and re.search(r"圣诞大战|阵容|薪资空间|补强|首轮", title):
@@ -4141,11 +4322,27 @@ def fetch_real_quotes(topic_rss, star_news, finals=None, scorers=None,
     # 看点，如波杰姆斯基vs弗拉格），亮数作次级信号
     _focus_kws = set()
     for sc in (scorers or [])[:3]:
-        _focus_kws.add(sc["name"]); _focus_kws.add(sc["team"])
+        _focus_kws.update(_name_variants(sc["name"]))
+        _focus_kws.add(sc["team"])
+    # 焦点场次：分差≤5的险胜场 + 得分榜前3所在场，两队都算焦点
+    _focus_teams = set()
+    for g in finals or []:
+        _m = abs(int(g["away"].get("score") or 0)
+                 - int(g["home"].get("score") or 0))
+        if _m <= 5:
+            _focus_teams.update({g["away"]["cn"], g["home"]["cn"]})
+    for sc in (scorers or [])[:3]:
+        for g in finals or []:
+            if sc["team"] in (g["away"]["cn"], g["home"]["cn"]):
+                _focus_teams.update({g["away"]["cn"], g["home"]["cn"]})
+    _focus_kws |= _focus_teams
     def _qscore(q):
         text = q["quote"] + q.get("thread", "")
+        _focus_hits = sum(1 for k in _focus_kws if k and k in text)
         return (-sum(1 for k in rel_kws if k in text) * 20
-                - sum(1 for k in _focus_kws if k in text) * 25
+                - _focus_hits * 40
+                # 与当日焦点场次/球星全无关的话题帖重罚，不占热评位
+                + (0 if _focus_hits or not finals else 120)
                 - min(q.get("lights") or 0, 100) / 5
                 + len(q["quote"]) / 5
                 + max(0, len(q["quote"]) - 42))
@@ -4169,7 +4366,8 @@ def second_quote_sentence(quotes, used_author, current_len=0,
         if q.get("lang") != "zh" or q.get("author") == used_author:
             continue
         text = (q.get("quote") or "").strip()
-        if not (8 <= len(text) <= 60) or not q.get("author") or not q.get("source"):
+        if not (8 <= len(text) <= 60) or not q.get("author") \
+                or not q.get("source") or not _quote_ok(text, 8, 60):
             continue
         lights = (f"，{q['lights']}亮"
                   + (f"{q['replies']}回复" if q.get("replies") else "")
@@ -4792,6 +4990,28 @@ def select_sec3_items(data):
                                   it.get("headline", ""))
              and not re.search(r"交易|伤|合同|签约", it.get("headline", ""))
              else sc, lb, it) for sc, lb, it in pool]
+    # 已开打比赛的「将缺席」旧闻过期过滤（2026-12-28 詹姆斯缺阵
+    # 旧闻占位）：标题提当日已完赛球队+将缺席/缺阵、且无明日/
+    # 下一场等未来标记的条目剔除；库里缺席太阳（未来对手）保留
+    _final_teams = {g[side]["cn"] for g in finals
+                    for side in ("away", "home")}
+    def _expired_absence(item):
+        h = item.get("headline", "")
+        if not re.search(r"将缺席|确定缺席|缺席本场|本场缺阵", h):
+            return False
+        if re.search(r"明日|明天|下一场|下场|对阵|迎战|挑战|客战|主战", h):
+            return False
+        return any(t in h for t in _final_teams)
+    pool = [(sc, lb, it) for sc, lb, it in pool
+            if not _expired_absence(it)]
+    # 大事保位：伤情核磁/里程碑/交易申请/重伤/解约在选条排序里
+    # 再加一档，确保话题帖封顶后仍排在它们后面
+    pool = [(sc + 15 if (it.get("event") in (
+        "伤情", "里程碑", "交易申请", "重伤", "解约")
+        and re.search(r"核磁|MRI|里程碑|突破\d{4,5}分|20000分|"
+                      r"申请交易|赛季报销|伤退",
+                      it.get("headline", ""))) else sc, lb, it)
+        for sc, lb, it in pool]
     pool.sort(key=lambda x: -x[0])
     selected, seen_who, seen_cluster = [], set(), set()
     injury_n = [0]  # 伤情限额≤2（中文池+伤病名单共用，2026-12-24占3条）
@@ -4814,10 +5034,11 @@ def select_sec3_items(data):
                       if cn in item.get("headline", "")), "")
         if _rep and _team and ("rep", _rep, _team) in seen_cluster:
             return False
-        entities = item.get("entities") or _entities_in(item.get("headline", ""))
-        who = next((e for e in entities
-                    if e in set(PLAYER_CN.values())), "")
-        if who and who in seen_who:
+        # 同人判定看条目全部球员（旧版只看第一个，标题先提杨瀚森
+        # 后提克林根时克林根伤退第二条就漏过去了，2026-12-28）
+        persons = _item_persons(item)
+        who = next((e for e in persons if e in seen_who), "")
+        if who:
             # 同一人物多事件合并一条（浓眉20000分+交易升温，loomy
             # 合并写法）：新事件与已选条事件类型不同则并入正文，
             # 不占第二个名额、也不整条丢弃
@@ -4844,8 +5065,7 @@ def select_sec3_items(data):
             seen_cluster.add(key)
         if _rep and _team:
             seen_cluster.add(("rep", _rep, _team))
-        if who:
-            seen_who.add(who)
+        seen_who.update(persons)
         entry = dict(item)
         entry.update({"label_full": label, "score": score,
                       "template_text": _structured_sec3(label, item)})
@@ -4873,18 +5093,23 @@ def select_sec3_items(data):
             selected.append(entry)
     # 全传闻时换入一条官宣（池里有的话）
     if selected and all("传闻" in x["label_full"] for x in selected):
+        _keep_persons = set()
+        for _x in selected[:-1]:
+            _keep_persons.update(_item_persons(_x))
         for score, label, item in pool:
-            if "官宣" in label and item not in [x for x in selected]:
+            if ("官宣" in label and item not in [x for x in selected]
+                    and not (set(_item_persons(item)) & _keep_persons)):
                 entry = dict(item)
                 entry.update({"label_full": label, "score": score,
                               "template_text": _structured_sec3(label, item)})
                 selected[-1] = entry
                 break
-    if len(selected) < 5:
-        for x in topic_news[:budget["topic"]]:
-            if len(selected) >= target:
-                break
-            _try_add(x.get("score", 20), "话题", x)
+    _topic_added = 0
+    for x in topic_news[:budget["topic"]]:
+        if len(selected) >= target or _topic_added >= 1:
+            break
+        if _try_add(min(x.get("score", 20), 48), "话题", x):
+            _topic_added += 1
     # 重大伤病（已评分过滤，最多 budget 条），总量不超 target
     if injuries:
         fresh = [i for i in injuries
@@ -4907,6 +5132,33 @@ def select_sec3_items(data):
                 "when": inj.get("when"), "summary_cn": text,
                 "template_text": text})
     selected = [x for x in selected if not english_heavy(x["template_text"])]
+    # 硬去重终检（同人最多1条）+ 候选池补位：排名保位/全传闻换入/
+    # 伤病条等绕过 _try_add 的路径也在这里兜住
+    selected, _dup_removed = dedupe_sec3_entries(selected)
+    if _dup_removed:
+        log(f"03 硬去重剔除同人重复 {_dup_removed} 条，候选池补位。")
+    if len(selected) < target:
+        seen_who = set()
+        seen_cluster = set()
+        injury_n[0] = sum(1 for x in selected
+                          if x.get("event") in ("伤情", "明日缺阵"))
+        espn_n[0] = sum(1 for x in selected
+                        if x.get("source") == "ESPN"
+                        and x.get("event") != "排名格局")
+        for _x in selected:
+            seen_who.update(_item_persons(_x))
+            _k = _cluster_key(_x)
+            if _k[0]:
+                seen_cluster.add(_k)
+        _have_head = {x.get("headline", "") for x in selected}
+        for score, label, item in pool:
+            if len(selected) >= target:
+                break
+            if item.get("headline", "") in _have_head:
+                continue
+            if _try_add(score, label, item):
+                _have_head.add(item.get("headline", ""))
+        selected, _ = dedupe_sec3_entries(selected)
     for i, entry in enumerate(selected, 1):
         entry["item_id"] = f"s3-{i}"
     return selected[:target]
@@ -5126,7 +5378,8 @@ def template_narrative(report_date, data):
         winner_cns = {g["away"]["cn"] if g["away"]["winner"]
                       else g["home"]["cn"] for g in finals
                       if g["away"]["winner"] or g["home"]["winner"]}
-        verbs = ["砍下", "交出", "拿下", "贡献", "得到", "轰下"]
+        verbs = ["砍下", "交出", "拿下", "贡献", "轰下", "揽下",
+                 "打出", "送上"]
         seen_games = set()
         def hero_bit(i, sc):
             line = stat_line_cn(sc)
@@ -5140,8 +5393,12 @@ def template_narrative(report_date, data):
             if i == 0 and sc["name"] == top["name"]:
                 return (f"当晚最高分属于{sc['team']}的{sc['name']}，"
                         f"{_fg}{verbs[0]}{line}{tag}{ctx}")
-            return (f"{sc['team']}的{sc['name']}"
-                    f"{verbs[i % len(verbs)]}{line}{tag}{ctx}")
+            _lead = ("", "另一边，", "紧随其后，", "", "再看，", "",
+                     "", "此外，", "", "")[i % 10]
+            _verb = ("空砍" if sc["team"] not in winner_cns
+                     and sc["points"] >= 35 else verbs[i % len(verbs)])
+            return (f"{_lead}{sc['team']}的{sc['name']}"
+                    f"{_verb}{line}{tag}{ctx}")
         heroes = scorers[:10]  # loomy一段覆盖9场密度
         win_heroes = [x for x in heroes if x["team"] in winner_cns]
         lose_heroes = [x for x in heroes if x["team"] not in winner_cns]
@@ -5161,10 +5418,6 @@ def template_narrative(report_date, data):
                     and "0失误" not in para):
                 para += (f"{sc['team']}的{sc['name']}送出{sc['assists']}次助攻"
                          f"且0失误。")
-            if (sc["team"] not in winner_cns and sc["points"] >= 35
-                    and f"{sc['name']}空砍" not in para):
-                para = para.replace(sc["name"], f"{sc['name']}空砍", 1) \
-                    if sc["name"] in para else para
         # 密度补强：命中数（summary boxscore）与篮板/助攻王，数据有才写
         _lines = player_lines(finals)
         _reb = max((r for r in _lines.values() if r.get("rebounds")),
@@ -5221,7 +5474,9 @@ def template_narrative(report_date, data):
                 data_bits.append(f"{i['player']}{m.group(1)}+{m.group(2)}")
             elif m1:
                 data_bits.append(f"{i['player']}{m1.group(1)}分")
-        if yang_has_news and ("未出场" in yang or "未进入" in yang):
+        if yang_has_news and "下放" in yang:
+            sec4_head = "杨瀚森被下放发展联盟"
+        elif yang_has_news and ("未出场" in yang or "未进入" in yang):
             sec4_head = "杨瀚森本场未出场"
         elif yang_has_news and "复出临近" in yang:
             sec4_head = "杨瀚森复出临近"
@@ -5242,8 +5497,17 @@ def template_narrative(report_date, data):
             # 无比赛日 loomy 结构：今日无比赛 + 上一场/主帅肯定语境
             # + 明日下一场（yang 文本已含下一场对手/时间/待命状态）
             _yang_text = f"开拓者今日无比赛。{yang}"
-        if _yctx and _yctx[:10] not in yang and _sentence_count(_yang_text) < 3:
-            _yang_text = _yang_text.rstrip("。") + f"；据中文源报道，{rewrite_cn(_yctx).rstrip('。')}。"
+        if _yctx and _yctx[:10] not in yang:
+            _ctx = rewrite_cn(_yctx).rstrip("。")
+            if _sentence_count(_yang_text) < 3:
+                _yang_text = (_yang_text.rstrip("。")
+                              + f"；据中文源报道，{_ctx}。")
+            else:
+                # 已满3句：背景并入第一句作分句，保住下一场那句，
+                # 不被 trim_sec4_paras 裁掉（克林根伤退背景曾这样丢）
+                _parts = _yang_text.split("。", 1)
+                _yang_text = (_parts[0] + f"；据中文源报道，{_ctx}。"
+                              + (_parts[1] if len(_parts) > 1 else ""))
         sec4_paras = [f"【NBA 赛场】{_yang_text}"]
         for i in chinese_players:
             # 杨瀚森待命语境段已交代未出场/下一场，同一信息的战报
@@ -5920,7 +6184,9 @@ def llm_narrative(report_date, data, fallback):
         "summary 不提中国球员；为 true 时写杨瀚森（blazers_played_this_game_day 为 true 必须写本场对阵比分+出场/未出场，严禁写「今日无比赛」；为 false 按「开拓者今日无比赛+上一场回顾/主帅肯定"
         "（yang_context_cn）+下一场对手时间有望进轮换」结构写，严禁"
         "用上一场旧闻冒充今日消息，可并入 yang_context_cn 的主帅/"
-        "队记语境）与 chinese_players，中文 headline 改写成叙述并标来源，"
+        "队记语境）与 chinese_players；yang_context_cn 非空时必须并入"
+        "杨瀚森段（克林根/罗威伤退是机会背景、拓媒发声是上下文，"
+        "有比赛日也写），中文 headline 改写成叙述并标来源，"
         "英文翻译改写，不编造标题外细节；sec4 绝不放全联盟伤病名单。"
         "②games_count 为 0 是全联盟休战日：版面只出四板块（01联盟资讯sec3/02中国球员sec4/03热评sec5/04预告sec6），sec1/sec2不展示，summary写全联盟休战，sec3六条大事、sec5选明日焦点/阵容话题双条、sec6主题条带战绩场均。"
         "③sec3_items 必须按 sec3_candidates 逐条返回对象数组 "
@@ -6018,8 +6284,10 @@ def llm_narrative(report_date, data, fallback):
     if chinese_has_news(data) and out.get("sec4_paras"):
         sec4_text = "".join(out["sec4_paras"])
         tracked = {"杨瀚森"} | {cn for cn, _, _ in CHINESE_PLAYERS}
+        _bg_ok = {"克林根", "罗威", "卡尔森"}  # 杨瀚森轮换背景人物
         others = [cn for cn in set(PLAYER_CN.values())
-                  if cn not in tracked and len(cn) >= 2 and cn in sec4_text]
+                  if cn not in tracked and cn not in _bg_ok
+                  and len(cn) >= 2 and cn in sec4_text]
         if len(others) >= 2:
             log(f"警告：LLM sec4 疑似塞入伤病名单（提到{others[:5]}），回退模板 sec4。")
             out["sec4_headline"] = fallback["sec4_headline"]
@@ -6027,16 +6295,32 @@ def llm_narrative(report_date, data, fallback):
             _reasons["sec4_headline"] = _reasons["sec4_paras"] = f"sec4疑似伤病名单校验回退（{others[:3]}）"
     # sec2 校验：提到的得分数字须能在 top_scorers 里找到对应球员，
     # 出现数据里没有的「XX分」且球员名不在榜单时整段回退模板
+    if out.get("sec2_paras"):
+        out["sec2_paras"] = [cn_names_in_text(x)
+                             for x in out["sec2_paras"]]
+    if out.get("sec2_headline"):
+        out["sec2_headline"] = cn_names_in_text(out["sec2_headline"])
     if data["scorers"]:
         scorer_names = {sc["name"] for sc in data["scorers"]}
         sec2_text = "".join(out.get("sec2_paras") or [])
-        claimed = set(re.findall(r"([\u4e00-\u9fffA-Za-z·]{2,12}?)(?:砍下|得到|贡献|拿下)(\d+)分", sec2_text))
-        # 旧逻辑是「分数不在榜 且 人名不在榜」才判坏（审计13，反的）：
-        # 现逐条要求人名与分数在同一名球员身上对得上
+        claimed = set(re.findall(
+            r"([\u4e00-\u9fffA-Za-z·]{2,14}?)(?:砍下|得到|贡献|拿下|轰下|交出|揽下)(\d+)分",
+            sec2_text))
+        def _name_match(claimed_name, scorer_name):
+            cn = cn_names_in_text(claimed_name)
+            return (scorer_name in cn or cn.endswith(scorer_name)
+                    or any(v in cn for v in _name_variants(scorer_name))
+                    or scorer_name.split("·")[-1] in cn)
         bad = [(n, pts) for n, pts in claimed
                if not any(str(sc["points"]) == pts
-                          and (sc["name"] in n or n.endswith(sc["name"]))
-                          for sc in data["scorers"])]
+                          and _name_match(n, sc["name"])
+                          for sc in data["scorers"])
+               # 分数在榜且人名是榜上球员短称变体时不误杀；
+               # 只有人、分数都对不上才算编造
+               and not (pts in {str(sc["points"])
+                                for sc in data["scorers"]}
+                        and any(_name_match(n, sc["name"])
+                                for sc in data["scorers"]))]
         if bad:
             log(f"警告：LLM sec2 出现榜单外球员得分 {bad}，回退模板 sec2。")
             out["sec2_headline"] = fallback["sec2_headline"]
@@ -6317,8 +6601,15 @@ def llm_narrative(report_date, data, fallback):
             kept.append(item)
         if inj_n > 2:
             log(f"警告：LLM sec3 伤病条 {inj_n} 条超上限，已砍到 2 条。")
-        out["sec3_items"] = kept[:filler_budget(
-            len(data["finals"]), chinese_has_news(data))["sec3"]]
+        # LLM 输出再验同人重复（分类不同也算重复），删重后模板补位
+        _target3 = filler_budget(len(data["finals"]),
+                                 chinese_has_news(data))["sec3"]
+        _before_dedup = len(kept)
+        kept = dedupe_sec3_texts(kept, fallback_items, _target3)
+        if len(kept) < _before_dedup:
+            log(f"LLM sec3 同人重复剔除 {_before_dedup - len(kept)} 条"
+                "（含补位后净变化）。")
+        out["sec3_items"] = kept[:_target3]
     # 数字白名单对账（审计13）：越界字段回退模板对应字段
     _whitelist = build_number_whitelist(data, fallback, _selected)
     for _key in ("summary", "sec1_headline", "sec1_intro", "sec2_headline",
