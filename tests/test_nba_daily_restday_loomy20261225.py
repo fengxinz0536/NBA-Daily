@@ -107,7 +107,7 @@ class TestRestDayLoomy(unittest.TestCase):
         for num in ("01", "02", "03", "04"):
             self.assertIn(f'<span class="num">{num}</span>', html)
         self.assertNotIn('<span class="num">05</span>', html)
-        self.assertIn("三站一致确认今日（12月25日）NBA无赛程", html)
+        self.assertIn("今日（12月25日）NBA无赛程经ESPN赛程确认", html)  # 12-29诚实化
         self.assertIn("留洋 / 青年赛场", html)
         text = nd.build_text(date(2026, 12, 25), data, nar, "x")
         self.assertIn("【01 联盟资讯", text)

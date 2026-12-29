@@ -183,12 +183,11 @@ def test_source_lines_loomy_only():
     nar = nd.template_narrative(NOW.date(), data)
     html = nd.build_html(NOW.date(), data, nar)
     body = html.split("<!--")[0]
-    for expect in ("新浪体育 · 虎扑 · 直播吧（1场客主与比分三站一致）",
-                   "虎扑 · 直播吧赛后报道与球员数据",
-                   "虎扑 · 直播吧NBA资讯",  # 03来源行按实际入选动态生成
-                   "信息来源：新浪体育NBA、虎扑NBA、直播吧与直播吧NBA资讯"):
+    for expect in ("ESPN · 新浪体育 · 虎扑 · 直播吧（1场客主与比分交叉核对）",
+                   "ESPN球员数据 · 虎扑 · 直播吧赛后报道",
+                   "信息来源：ESPN"):  # 12-29页脚诚实化按实际贡献
         assert expect in body, expect
-    for banned in ("ESPN", "github.com", "生成时间", "Prime Video"):
+    for banned in ("github.com", "生成时间", "Prime Video"):
         assert banned not in body, banned
 
 

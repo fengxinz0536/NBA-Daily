@@ -28,17 +28,18 @@ class TestClassify(unittest.TestCase):
 
 class TestSourceWhitelist(unittest.TestCase):
     def test_display_source(self):
-        self.assertEqual(nd.display_source("直播吧、ESPN", "sec3"), "直播吧")
+        self.assertEqual(nd.display_source("直播吧、ESPN", "sec3"), "直播吧、ESPN")  # 12-29诚实化ESPN写回
         self.assertEqual(nd.display_source("腾讯体育"), "腾讯体育")  # 12-28腾讯网站接入
         self.assertEqual(nd.display_source("NBA中国官方"), "NBA官方")
-        self.assertEqual(nd.display_source("ESPN比赛数据"), "")
+        self.assertEqual(nd.display_source("ESPN比赛数据"), "ESPN")
+        self.assertEqual(nd.display_source("腾讯企鹅号"), "腾讯企鹅号")
 
     def test_scrub(self):
         self.assertEqual(
             nd.scrub_display_sources("马刺客场挑战尼克斯（ABC/ESPN全美直播）"),
             "马刺客场挑战尼克斯（全美直播）")
-        self.assertNotIn("ESPN", nd.scrub_display_sources(
-            "杨瀚森未出场。（来源：ESPN比赛数据）"))
+        self.assertIn("ESPN", nd.scrub_display_sources(
+            "杨瀚森未出场。（来源：ESPN比赛数据）"))  # 诚实化保留
 
 
 class TestNames(unittest.TestCase):
