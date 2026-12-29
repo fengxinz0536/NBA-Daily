@@ -1,3 +1,4 @@
-playwright>=1.44
-requests>=2.31
-pillow>=10.0
+# 锁版（工程审计6）：与本地验证环境一致，升级须先跑全量测试再改此文件
+playwright==1.66.0
+requests==2.34.2
+pillow==13.0.0

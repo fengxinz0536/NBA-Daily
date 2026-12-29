@@ -1,3 +1,10 @@
-# 邮件正文缓存，不入库
-nba/.*.txt
+# 本地环境/缓存，不入库
+.venv/
+.pytest_cache/
 __pycache__/
+*.pyc
+# 正文缓存（发送阶段同 runner 读取，不提交）
+nba/.*.txt
+# 注意：nba/.nba-YYYY-MM-DD.sent.json 发送幂等标记要提交回仓库，
+# 上面的 nba/.*.txt 只匹配 .txt，不会误伤 .sent.json
+preview/

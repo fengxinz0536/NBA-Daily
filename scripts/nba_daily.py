@@ -13,8 +13,8 @@
    话题条为 ESPN 话题报道的编辑转述（标明来源、不冒充原话），或可选
    NEWS_RSS_URLS 公开 RSS 订阅。05 板块真实引语来源（近 48 小时）：
    虎扑湿乎乎的话题高亮回复（直抓公开页）、微博 NBA 大V评论（微博
-   直抓被访客系统拦截，经 RSSHub 公共实例多路轮换，RSSHUB_BASES
-   可换自建实例）、RSS 中文引语、ESPN 英文引述；抓到就用引号体+
+   RSS 中文引语、ESPN 英文引述（微博/RSSHub 渠道已于 2026-12-28
+   按用户指令停用）；抓到就用引号体+
    署名，抓不到维持编辑一句话，绝不编造引语。内容质量规则
    （对比 loomy 版后定）：板块小标题编辑化（通用词标题代码回退）、
    02 用得分/篮板/助攻全面数据写 3-4 人叙事（三双代码识别）、
@@ -30,7 +30,8 @@
    WNBA boxscore/新闻 + 直播吧/虎扑/新浪体育中文新闻（中文名筛选近 72 小时
    标题，过滤社媒八卦类，标注来源，抓取失败静默回退）。
    内容为叙述段落：默认用数据驱动的模板生成；若配置了可选 Secrets
-   LLM_API_KEY / LLM_BASE_URL / LLM_MODEL，则调用 OpenAI 兼容接口生成
+   LLM_API_KEY / LLM_BASE_URL / LLM_MODEL，则调用智谱 GLM（OpenAI
+   兼容接口，默认 glm-4-flash 免费版）生成
    叙述文字（只喂结构化数据、要求不编造），失败自动回退模板并记录日志。
 3. Playwright 手机宽度视口渲染整页长图 PNG（密排杂志版式）。
 4. 按日期归档到仓库 nba/ 目录：nba-YYYY-MM-DD.html / .png 全图 +
@@ -41,9 +42,9 @@
    故推送链接不再指向 HTML；HTML 仍归档，开启 GitHub Pages 后可用
    Pages 链接打开，见 README）。图片走 jsdelivr 链接，发送前探活 CDN，
    html 发送失败回退文本模板
-   重发一次，两次都失败才标红）；邮件为可选渠道，配置了 SMTP
-   Secrets 才发（正文完整战报 + 链接，附件 HTML+PNG），没配置就
-   跳过、不算失败。
+   重发一次，两次都失败才标红）。推送只有 PushPlus 一个渠道
+   （2026-12-18 用户定版，不要邮件）；同日重复运行靠发送标记
+   幂等跳过（NBA_FORCE_SEND=1 可强制重发）。
 
 日期逻辑：战报日期为北京时间当天。14:30 运行时，赛果取北京时间当天
 凌晨至上午已结束的比赛（美东前一晚，即美东日期 = 战报日期 - 1）；
@@ -59,10 +60,11 @@
 
 环境变量（GitHub Secrets 注入）：
     PUSHPLUS_TOKEN（必填）
-    SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / MAIL_TO（可选，想发邮件时再填）
-    LLM_API_KEY / LLM_BASE_URL / LLM_MODEL（可选，不填走模板叙述）
-PushPlus 未配置或推送失败、已配置的邮件发送失败：打印明确错误并以
-非零状态退出，绝不假成功。邮件未配置则跳过并在日志注明，不算失败。
+    LLM_API_KEY / LLM_BASE_URL / LLM_MODEL（可选，不填走模板叙述；
+      只填 KEY 时默认智谱 GLM 免费版，不会误配付费供应商）
+    NBA_TIME_BUDGET_SEC（可选，生成阶段全局时间预算秒，默认 720）
+    NBA_FORCE_SEND=1（可选，绕过同日已发送标记强制重发）
+PushPlus 未配置或推送失败：打印明确错误并以非零状态退出，绝不假成功。
 """
 
 import argparse
@@ -70,11 +72,9 @@ import html as html_lib
 import json
 import os
 import re
-import smtplib
 import sys
 import time
 from datetime import datetime, timedelta, timezone
-from email.message import EmailMessage
 from pathlib import Path
 
 import requests
@@ -426,6 +426,48 @@ def note_source(name, status):
         SOURCE_STATUS[name] = status
 
 
+# ---------- 全局时间预算（工程审计10） ----------
+# workflow timeout-minutes=20，安装依赖+Chromium 约占数分钟；生成阶段
+# 给 720s 预算（NBA_TIME_BUDGET_SEC 可调）。可选采集阶段在剩余时间
+# 不足时跳过并记录，先出刊再说，绝不被硬杀到无归档无通知。
+_BUDGET = {"deadline": None, "total": None}
+
+
+def start_time_budget(seconds=None):
+    if seconds is None:
+        try:
+            seconds = int(os.environ.get("NBA_TIME_BUDGET_SEC", "720"))
+        except ValueError:
+            seconds = 720
+    _BUDGET["total"] = seconds
+    _BUDGET["deadline"] = time.monotonic() + seconds
+    log(f"全局时间预算 {seconds}s（超时跳过可选采集，先出刊）")
+    return seconds
+
+
+def budget_remaining():
+    if _BUDGET["deadline"] is None:
+        return None
+    return _BUDGET["deadline"] - time.monotonic()
+
+
+def budget_ok(min_remaining, stage):
+    """剩余预算够跑 stage 才 True；不够则记录并返回 False（跳过）。"""
+    left = budget_remaining()
+    if left is None or left >= min_remaining:
+        return True
+    log(f"时间预算剩余 {left:.0f}s < {min_remaining}s，跳过可选阶段：{stage}")
+    note_source("时间预算", f"剩余{left:.0f}s跳过{stage}")
+    return False
+
+
+def _capped_timeout(default):
+    left = budget_remaining()
+    if left is None:
+        return default
+    return max(3, min(default, int(left)))
+
+
 def _anchor_dt(report_date=None):
     """时间窗锚点：补跑（report_date 早于北京今天）锚定战报日 14:30，
     不混入当日新闻；当日运行用当前时间（审计6）。"""
@@ -481,7 +523,8 @@ def fetch_json(url, params=None, retries=3):
     last_err = None
     for attempt in range(1, retries + 1):
         try:
-            resp = requests.get(url, params=params, headers=HEADERS, timeout=30)
+            resp = requests.get(url, params=params, headers=HEADERS,
+                                timeout=_capped_timeout(30))
             if resp.status_code == 429:
                 # 限流不重试，越重试越封（审计9）
                 raise RuntimeError(f"抓取被限流 429，不重试: {url}")
@@ -582,6 +625,54 @@ def fetch_scoreboard(day):
     return [parse_game(e) for e in data.get("events") or []]
 
 
+_CN_TO_ABBR = {}
+for _abbr, _cn in TEAM_CN.items():
+    _CN_TO_ABBR.setdefault(_cn, _abbr)
+
+
+def _cn_game(away_cn, away_score, home_cn, home_score):
+    """中文源比分构造的最小赛果 dict（形状与 parse_game 一致）。"""
+    def side(cn, score, other):
+        return {"abbr": _CN_TO_ABBR.get(cn, ""), "cn": cn,
+                "score": str(score), "record": "",
+                "winner": score > other, "leaders": [],
+                "stat_leaders": {"points": [], "rebounds": [],
+                                 "assists": []},
+                "rating_lines": {}}
+    return {"event_id": "", "away": side(away_cn, away_score, home_score),
+            "home": side(home_cn, home_score, away_score),
+            "completed": True, "state": "post", "detail": "中文源赛果",
+            "date_utc": "", "national_tv": [], "cn_fallback": True}
+
+
+def cn_fallback_finals(report_date):
+    """ESPN scoreboard 挂掉时的最小兜底（工程审计9）：用虎扑结构化
+    比分 + 直播吧/虎扑/新浪标题比分构造赛果，至少赛果板块能出刊。
+    球星数据/排名/预告缺失则相应板块降级，绝不编造。返回 finals 列表
+    （可能为空）。标题比分按「客-主」惯例；虎扑结构化带主客标注优先。"""
+    games = {}
+    try:
+        for pair, vote in _fetch_hupu_scores(report_date).items():
+            (t1, s1), (t2, s2) = sorted(vote.items())
+            games[pair] = (t1, s1, t2, s2)
+    except Exception as e:  # noqa: BLE001
+        log(f"中文源兜底：虎扑比分失败 {e}")
+    for label, fn in (("直播吧", _fetch_zhibo8_titles),
+                      ("虎扑", _fetch_hupu_titles),
+                      ("新浪", _fetch_sina_titles)):
+        try:
+            for pair, vote in _score_votes_from_titles(
+                    fn(), report_date).items():
+                if pair not in games:
+                    (t1, s1), (t2, s2) = vote.items()
+                    games[pair] = (t1, s1, t2, s2)
+        except Exception as e:  # noqa: BLE001
+            log(f"中文源兜底：{label}标题失败 {e}")
+    finals = [_cn_game(a, sa, h, sh) for a, sa, h, sh in games.values()]
+    log(f"中文源兜底构造赛果 {len(finals)} 场")
+    return finals
+
+
 def fetch_results(report_date):
     """按战报日期（北京时间）确定赛果日与预告日。
 
@@ -595,7 +686,17 @@ def fetch_results(report_date):
     """
     target_day = report_date - timedelta(days=1)
     game_day, finals, pending, stale = None, [], 0, 0
-    target_games = fetch_scoreboard(target_day)
+    try:
+        target_games = fetch_scoreboard(target_day)
+    except Exception as e:  # noqa: BLE001
+        # ESPN 单点兜底（工程审计9）：scoreboard 挂了用中文源构造
+        # 赛果出刊，预告/球星数据降级，不整期停刊。
+        log(f"ESPN scoreboard 抓取失败（{e}），启用中文源赛果兜底")
+        note_source("ESPN比分", f"scoreboard失败启用中文源兜底: {e}")
+        finals = cn_fallback_finals(report_date)
+        return {"game_day": target_day, "finals": finals, "pending": 0,
+                "stale_days": 0, "upcoming_day": None, "upcoming": [],
+                "espn_fallback": bool(finals)}
     log(f"赛果候选日 美东{target_day}：共 {len(target_games)} 场，"
         f"已完赛 {sum(1 for g in target_games if g['completed'])} 场")
     if not target_games:
@@ -625,7 +726,12 @@ def fetch_results(report_date):
     upcoming, upcoming_day = [], None
     for fwd in range(0, 14):  # 休赛期往后多找几天，预告最近一个比赛日
         day = report_date + timedelta(days=fwd)
-        games = [g for g in fetch_scoreboard(day)
+        try:
+            _sb = fetch_scoreboard(day)
+        except Exception as e:  # noqa: BLE001
+            log(f"预告 scoreboard 抓取失败（美东{day}）：{e}，本期无预告")
+            break
+        games = [g for g in _sb
                  if g.get("state", "pre") == "pre" and not g["completed"]]
         log(f"预告候选日 美东{day}：未开赛 {len(games)} 场")
         if games:
@@ -6696,6 +6802,15 @@ def sec5_quote_relevant(quote_text, finals, scorers, upcoming=None):
     return any(k and k in text for k in kws)
 
 
+def resolve_llm_config():
+    """LLM 配置解析（工程审计12）：缺项默认智谱 GLM 免费版，
+    Secrets 少填一项也不会误配到付费供应商（如 OpenAI 官方）。"""
+    base_url = (os.environ.get("LLM_BASE_URL", "").strip()
+                or "https://open.bigmodel.cn/api/paas/v4").rstrip("/")
+    model = os.environ.get("LLM_MODEL", "").strip() or "glm-4-flash"
+    return base_url, model
+
+
 def llm_narrative(report_date, data, fallback):
     """可选 LLM 叙述：配置了 LLM_API_KEY 才调用，失败回退模板。
 
@@ -6703,14 +6818,16 @@ def llm_narrative(report_date, data, fallback):
     返回 JSON；逐字段校验，缺失字段用模板兜底。
     """
     api_key = os.environ.get("LLM_API_KEY", "").strip()
+    if not budget_ok(120, "LLM叙述"):
+        out = dict(fallback)
+        out["source"] = "template（时间预算不足跳过LLM）"
+        return out
     if not api_key:
         log("未配置 LLM_API_KEY，使用模板叙述。")
         note_source("LLM叙述", "未配置LLM_API_KEY，走模板")
         out = dict(fallback); out["source"] = "template（未配置LLM_API_KEY）"
         return out
-    base_url = (os.environ.get("LLM_BASE_URL", "").strip()
-                or "https://api.openai.com/v1").rstrip("/")
-    model = os.environ.get("LLM_MODEL", "").strip() or "gpt-4o-mini"
+    base_url, model = resolve_llm_config()
     _selected = select_sec3_items(data)
     payload_data = {
         "report_date_beijing": str(report_date),
@@ -6861,7 +6978,7 @@ def llm_narrative(report_date, data, fallback):
                 json={"model": model, "temperature": 0.4,
                       "max_tokens": 4096,
                       "messages": [{"role": "user", "content": prompt}]},
-                timeout=180,
+                timeout=_capped_timeout(180),
             )
             resp.raise_for_status()
             content = resp.json()["choices"][0]["message"]["content"]
@@ -7903,12 +8020,17 @@ def build_text(report_date, data, nar, link):
 
 
 def collect_data(report_date):
+    if _BUDGET["deadline"] is None:
+        start_time_budget()
     result = fetch_results(report_date)
     finals, upcoming = result["finals"], result["upcoming"]
     # 比分交叉验证须在球星榜/杨瀚森/叙述之前，修正后的比分全程一致
-    cross_check_scores(finals, report_date, result["stale_days"])
-    fetch_game_stories(finals)
-    annotate_cn_broadcasts(upcoming)
+    if budget_ok(240, "比分交叉验证"):
+        cross_check_scores(finals, report_date, result["stale_days"])
+    if budget_ok(300, "单场故事数据"):
+        fetch_game_stories(finals)
+    if budget_ok(240, "转播标注"):
+        annotate_cn_broadcasts(upcoming)
     scorers = top_scorers(finals)
     yang = fetch_yang_hansen(finals, upcoming, report_date)
     if not yang.get("assignment"):
@@ -7921,21 +8043,27 @@ def collect_data(report_date):
                             + (_remix + "。" if _remix else ""))
             yang.update({"has_news": True, "assignment": _ak,
                          "assignment_title": _at, "remix_next": _remix})
-    chinese_players = fetch_chinese_players(
+    chinese_players = (fetch_chinese_players(
         result["game_day"], yang_has_news=yang["has_news"],
         report_date=report_date,
         limit=5 if len(finals) <= 4 else 4)  # 少场日04补密度
-    _injuries_pool = fetch_injuries(report_date=report_date)
+        if budget_ok(240, "海外中国球员") else [])
+    _injuries_pool = (fetch_injuries(report_date=report_date)
+                      if budget_ok(240, "伤病") else None)
     injuries = major_injuries(_injuries_pool, report_date=report_date)
     injured_names = {i["player"] for i in (_injuries_pool or [])
                      if i.get("status") == "缺阵"}
-    trades = fetch_trades(report_date=report_date)
-    star_news = fetch_star_news(finals=finals, upcoming=upcoming,
-                                report_date=report_date)
-    topic_rss = fetch_topic_rss()
-    quotes = fetch_real_quotes(topic_rss, star_news, finals, scorers,
-                               upcoming=upcoming)
-    standings = fetch_standings()
+    trades = (fetch_trades(report_date=report_date)
+              if budget_ok(240, "交易") else None)
+    star_news = (fetch_star_news(finals=finals, upcoming=upcoming,
+                                 report_date=report_date)
+                 if budget_ok(240, "联盟资讯")
+                 else {"star": [], "team": [], "topic": []})
+    topic_rss = fetch_topic_rss() if budget_ok(240, "话题RSS") else []
+    quotes = (fetch_real_quotes(topic_rss, star_news, finals, scorers,
+                                upcoming=upcoming)
+              if budget_ok(240, "热评引语") else [])
+    standings = fetch_standings() if budget_ok(240, "排名") else {}
     data = {
         **result, "scorers": scorers, "yang": yang,
         "injuries": injuries, "trades": trades, "standings": standings,
@@ -8126,45 +8254,6 @@ def make_push_image(png_path, push_path):
 
 # ---------- 发送 ----------
 
-def send_email(report_date, text_body, html_path, png_path):
-    host = os.environ.get("SMTP_HOST", "").strip()
-    port = int(os.environ.get("SMTP_PORT", "465") or 465)
-    user = os.environ.get("SMTP_USER", "").strip()
-    password = os.environ.get("SMTP_PASS", "").strip()
-    mail_to = os.environ.get("MAIL_TO", "").strip()
-    missing = [n for n, v in [
-        ("SMTP_HOST", host), ("SMTP_USER", user),
-        ("SMTP_PASS", password), ("MAIL_TO", mail_to),
-    ] if not v]
-    if len(missing) == 4:
-        # 邮件是可选渠道：一个 SMTP Secret 都没配 = 不想发邮件，跳过不算失败
-        log("未配置邮件，已跳过（想发邮件时再填 SMTP_* 和 MAIL_TO Secrets）")
-        return
-    if missing:
-        raise RuntimeError(f"邮件未发送：SMTP 配置不完整，缺少 Secrets {', '.join(missing)}")
-
-    msg = EmailMessage()
-    msg["Subject"] = f"NBA日报 {report_date:%Y-%m-%d}"
-    msg["From"] = user
-    msg["To"] = mail_to
-    msg.set_content(text_body)
-    msg.add_attachment(html_path.read_bytes(), maintype="text", subtype="html",
-                       filename=html_path.name)
-    msg.add_attachment(png_path.read_bytes(), maintype="image", subtype="png",
-                       filename=png_path.name)
-
-    if port == 465:
-        server = smtplib.SMTP_SSL(host, port, timeout=60)
-    else:
-        server = smtplib.SMTP(host, port, timeout=60)
-        server.starttls()
-    with server:
-        server.login(user, password)
-        refused = server.send_message(msg)
-    if refused:
-        raise RuntimeError(f"邮件被拒收：{refused}")
-    log(f"邮件已发送至 {mail_to}（附件 {html_path.name} + {png_path.name}）")
-
 
 def _pushplus_post(token, title, content, template):
     resp = requests.post(
@@ -8232,6 +8321,66 @@ def send_pushplus(report_date, summary, png_link, push_link):
     log(f"PushPlus 已推送（文本模板回退成功，code=200，流水号 {result.get('data')}）")
 
 
+# ---------- 图片存档清理 / 推送幂等（工程审计8/12） ----------
+
+_ARCHIVE_IMG_RE = re.compile(
+    r"^nba-(\d{4}-\d{2}-\d{2})(?:-push)?\.png$")
+
+
+def prune_old_images(out_dir, report_date, keep_days=30, dry_run=False):
+    """删除超过 keep_days 天的归档图片（全图+推送图），HTML 永久保留
+    （ESPN 状态池在 HTML 注释里，不受影响）。只删严格匹配
+    nba-YYYY-MM-DD[-push].png 的文件；恰好 keep_days 天不删；
+    非日期命名图片（如 test 图）不动。返回（将删/已删）路径列表。"""
+    from datetime import date as _date
+    out_dir = Path(out_dir)
+    cutoff = report_date - timedelta(days=keep_days)
+    victims = []
+    if not out_dir.is_dir():
+        return victims
+    for f in sorted(out_dir.iterdir()):
+        m = _ARCHIVE_IMG_RE.match(f.name)
+        if not m or not f.is_file():
+            continue
+        try:
+            d = _date.fromisoformat(m.group(1))
+        except ValueError:
+            continue
+        if d < cutoff:
+            victims.append(f)
+    for f in victims:
+        log(f"图片存档超 {keep_days} 天{'（dry-run）' if dry_run else ''}删除：{f.name}")
+        if not dry_run:
+            f.unlink()
+    if victims:
+        note_source("图片清理", f"删除{len(victims)}张超{keep_days}天图片"
+                    f"（{victims[0].name}…{victims[-1].name}）")
+    return victims
+
+
+def sent_marker_path(out_dir, report_date):
+    return Path(out_dir) / f".nba-{report_date:%Y-%m-%d}.sent.json"
+
+
+def already_sent(out_dir, report_date):
+    """同日已成功推送标记（幂等）：手动重跑/超时重试不双推。
+    NBA_FORCE_SEND=1 强制重发。标记随归档提交回仓库跨 runner 生效
+    （workflow 需在发送后提交标记，见备好的 workflow 全文）。"""
+    if os.environ.get("NBA_FORCE_SEND", "").strip() == "1":
+        return False
+    return sent_marker_path(out_dir, report_date).exists()
+
+
+def mark_sent(out_dir, report_date):
+    p = sent_marker_path(out_dir, report_date)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(
+        {"report_date": str(report_date), "channel": "pushplus",
+         "sent_at_beijing": datetime.now(BEIJING).isoformat()},
+        ensure_ascii=False), encoding="utf-8")
+    return p
+
+
 # ---------- 主流程 ----------
 
 def main():
@@ -8257,6 +8406,7 @@ def main():
     text_path = out_dir / f".nba-{report_date:%Y-%m-%d}.txt"  # 正文缓存（不提交）
 
     if not args.send_only:
+        start_time_budget()
         data = collect_data(report_date)
         nar = llm_narrative(report_date, data, template_narrative(report_date, data))
         log(f"叙述来源：{nar['source']}")
@@ -8265,6 +8415,9 @@ def main():
         log(f"HTML 已生成：{html_path}")
         render_png(html_path, png_path)
         make_push_image(png_path, push_path)
+        # 图片存档期限 30 天（2026-12-29 用户定）：超期图片自动删，
+        # HTML 保留；删除随归档提交一并入仓（workflow git add -A）。
+        prune_old_images(out_dir, report_date, keep_days=30)
         text = build_text(report_date, data, nar, png_link)
         text_path.write_text(
             json.dumps({"summary": nar["summary"], "text": text}, ensure_ascii=False),
@@ -8286,20 +8439,18 @@ def main():
         summary = f"NBA 每日战报 {report_date:%Y-%m-%d} 已生成。"
         text = f"{summary}\n\n完整战报大图：{png_link}"
 
-    errors = []
-    for name, fn in [
-        ("邮件", lambda: send_email(report_date, text, html_path, png_path)),
-        ("PushPlus", lambda: send_pushplus(report_date, summary, png_link, push_link)),
-    ]:
-        try:
-            fn()
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"{name}失败：{e}")
-            log(f"错误：{name}失败：{e}")
-    if errors:
-        log("发送阶段存在失败，workflow 应标红：" + "；".join(errors))
+    if already_sent(out_dir, report_date):
+        log(f"{report_date} 已有成功推送标记，幂等跳过不双推"
+            "（强制重发设 NBA_FORCE_SEND=1）。")
+        return 0
+    try:
+        send_pushplus(report_date, summary, png_link, push_link)
+    except Exception as e:  # noqa: BLE001
+        log(f"错误：PushPlus失败：{e}")
+        log("发送阶段存在失败，workflow 应标红")
         return 1
-    log("全部发送成功。")
+    mark_sent(out_dir, report_date)
+    log("PushPlus 发送成功，已写同日幂等标记。")
     return 0
 
 

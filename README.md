@@ -1,10 +1,15 @@
 # NBA 每日战报（GitHub Actions 自动运行）
 
-每天北京时间 **14:30**，GitHub 自动生成 NBA 战报：抓 ESPN 公开接口的赛果、
-东西部排名和赛程预告，生成 HTML 并用 Playwright 渲染整页长图 PNG，
-归档到本仓库 `nba/` 目录，然后 PushPlus 推送（html 模板，微信里
-直接显示压缩长图，点图打开全尺寸大图；邮件为可选渠道，配置了才发，
-不配置自动跳过）。
+每天北京时间 **14:30**，GitHub 自动生成 NBA 战报：中文源优先
+（新浪NBA 为第一来源，直播吧/虎扑新闻、语鲸「NBAToday-公众号」
+显示为「NBA官方」、腾讯网NBA频道作低权重补充），ESPN 只作内部
+赛果/数据骨架（不出现在版面来源行）；生成 HTML 并用 Playwright
+渲染整页长图 PNG，归档到本仓库 `nba/` 目录，然后 PushPlus 推送
+（html 模板，微信里直接显示压缩长图，点图打开全尺寸大图）。
+推送只有 PushPlus 一个渠道，不要邮件（2026-12-18 定版，邮件代码
+已删除，SMTP Secrets 即使还在也不会发）。图片存档期限 30 天：
+每次运行自动删除 `nba/` 下超过 30 天的全图/推送图，HTML 永久
+保留（历史大图链接 30 天后失效，属预期）。
 
 历史战报查看（稳定链接，jsdelivr CDN）：
 
@@ -36,23 +41,6 @@ PushPlus 是必备推送：没填或推送失败，workflow 会报错标红，�
 图片走 jsdelivr，发送前脚本会探活 CDN 是否同步；html 模板发送失败会
 自动回退文本模板重发一次（只有总结和大图链接），两次都失败才标红。
 
-### 可选：发邮件（不填就不发，不影响 PushPlus）
-
-想同时收到邮件（正文完整战报 + 链接，附件 HTML+PNG）时，再填下面 5 个；
-一个都不填则跳过邮件、日志注明「未配置邮件，已跳过」，不算失败。
-填了就必须填全，配置不完整或发送失败会报错标红。
-
-| Secret 名称 | 填什么 | 示例 |
-|---|---|---|
-| `SMTP_HOST` | 发件邮箱的 SMTP 服务器 | QQ 邮箱填 `smtp.qq.com`；Gmail 填 `smtp.gmail.com` |
-| `SMTP_PORT` | SMTP 端口 | `465` |
-| `SMTP_USER` | 发件邮箱地址 | `你的QQ号@qq.com` |
-| `SMTP_PASS` | 邮箱**授权码**（不是登录密码） | QQ 邮箱：设置→账号→开启 SMTP 后生成的授权码；Gmail：应用专用密码 |
-| `MAIL_TO` | 收件人邮箱 | `mqcn@qq.com` |
-
-注意：`SMTP_PASS` 千万不要填邮箱登录密码，要填授权码/应用专用密码。
-Secrets 只存在 GitHub 的加密存储里，代码和仓库里都没有真实凭据。
-
 ### 可选：用 LLM 生成叙述文字（不填也能跑）
 
 默认战报文字由数据驱动的模板生成（结合分差、得分王、排名、连胜组织成
@@ -62,12 +50,12 @@ Secrets 只存在 GitHub 的加密存储里，代码和仓库里都没有真实�
 
 | Secret 名称 | 填什么 | 示例 |
 |---|---|---|
-| `LLM_API_KEY` | 模型服务的 API Key | `sk-...` |
-| `LLM_BASE_URL` | OpenAI 兼容接口地址（不填默认 `https://api.openai.com/v1`） | `https://api.deepseek.com/v1` |
-| `LLM_MODEL` | 模型名（不填默认 `gpt-4o-mini`） | `deepseek-chat` |
+| `LLM_API_KEY` | 智谱开放平台 API Key | （在智谱控制台复制） |
+| `LLM_BASE_URL` | 接口地址（不填默认智谱 `https://open.bigmodel.cn/api/paas/v4`） | 同左 |
+| `LLM_MODEL` | 模型名（不填默认 `glm-4-flash` 免费版） | `glm-4-flash` |
 
-只填 `LLM_API_KEY` 用官方 OpenAI；用国产模型就把 `LLM_BASE_URL` 和
-`LLM_MODEL` 一起填上对应服务的地址和模型名。
+当前用智谱 GLM 免费版。只填 `LLM_API_KEY` 就会走智谱默认地址+
+免费模型，Secrets 少填一项也不会误配到付费供应商。
 
 球员姓名一律用中文常用译名（如马克西、恩比德、贾马尔·穆雷）：LLM
 提示词已明确要求，模板模式靠脚本内置的球员中文名映射表（160+ 人），
@@ -101,7 +89,7 @@ Secrets 只存在 GitHub 的加密存储里，代码和仓库里都没有真实�
   宁缺毋滥：非重要动态不凑数，条数封顶不变，官宣/传闻标注保留。
   数据源除 ESPN 外还有新浪体育/直播吧/虎扑中文标题（与中国球员
   共用标题缓存）：命中重要关键词、非战报/非国内联赛/非八卦才入选，
-  中文动态优先入桶、ESPN 只补位，标注来源。03 不得出现英文标题/
+  中文动态优先入桶（新浪优先、直播吧/虎扑、语鲸NBA官方、腾讯网NBA频道低权重补充）、ESPN 只补位（每期至多 1 条），标注来源。03 不得出现英文标题/
   大段英文（2026-12-20 用户反馈）：ESPN 英文条目须经 LLM 翻译成
   中文转述，代码逐条校验小标题中文、来源标注、英文占比与汇总帖
   措辞，不合格剔除并用中文模板条目补位，宁可少放不塞英文原文。
@@ -120,19 +108,12 @@ Secrets 只存在 GitHub 的加密存储里，代码和仓库里都没有真实�
   来源）。如有公开 RSS 订阅，可填可选 Secret `NEWS_RSS_URLS`
   （逗号分隔多个地址），脚本会抓取标题作为话题条并标注来源名；
   不填则不用。数据来源均为公开报道，宁缺毋滥。
-- **05 真实引语（微博大V + 虎扑高亮回复）**：近 48 小时、与当日
-  比赛/球星相关、带署名的真实评论优先，抓不到维持「编辑一句话」
-  短评，绝不编造。渠道实测（2026-12-19）：①虎扑直抓可行——
-  `bbs.hupu.com/vote`（湿乎乎的话题）公开页抓与当日比赛相关的
-  热帖「这些回帖亮了」高亮回复（亮数≥15、过滤脏话广告）；②微博
-  直抓不可行（搜索/移动 API 被访客系统拦截、ajax 接口 403，不绕
-  登录），改经 RSSHub 公共实例抓大V名单（段冉、殳海、孔祥宇、
-  管维佳、麦穗丰、球圈赵探长、说球的王子星，UID 逐一核实为本人
-  账号，只引原创不引转发）；公共实例（rsshub.woodland.cafe 等）
-  多路轮换、失败静默回退，但随时可能失效——想最稳可自建 RSSHub
-  后填可选 Secret `RSSHUB_BASES`（逗号分隔实例地址）覆盖默认
-  公共实例。③RSS 中文引语、ESPN 英文引述为补充。代码层校验
-  署名对得上，编造署名直接回退。
+- **05 真实引语（虎扑高亮回复）**：近 48 小时、与当日比赛相关、
+  带署名的真实评论优先，抓不到整块撤下重编号（宁缺毋滥），绝不
+  编造。渠道：虎扑 `bbs.hupu.com/vote` 公开页高亮回复直抓；
+  微博大V/RSSHub 渠道已于 2026-12-28 按用户指令停用
+  （「rsshub的渠道不用了」），不要再填 `RSSHUB_BASES`，workflow
+  也不再注入。RSS 中文引语、ESPN 英文引述为补充，代码校验署名。
 - **内容质量规则**（对比 loomy 版后定）：板块小标题编辑化
   （「人物+事件」式，通用词标题代码层回退模板标题）；02 球星
   表现用得分/篮板/助攻全面数据写 3-4 人叙事段落，三双/准三双
@@ -219,7 +200,7 @@ Secrets 只存在 GitHub 的加密存储里，代码和仓库里都没有真实�
 
 ## 改发送时间
 
-编辑 `.github/workflows/nba-daily.yml` 里的 cron。GitHub cron 用 **UTC 时间**，
+编辑 `.github/workflows/NBA-Daily.yml`（注意大小写，仓库里实际文件名）里的 cron。GitHub cron 用 **UTC 时间**，
 北京时间 = UTC + 8 小时：
 
 | 北京时间 | UTC | cron 表达式 |
@@ -239,17 +220,25 @@ Secrets 只存在 GitHub 的加密存储里，代码和仓库里都没有真实�
 
 Actions 页面点进失败的那次运行，看红色步骤的日志：
 
-- 「生成战报」失败：多半是 ESPN 接口暂时不可用（脚本会自动重试 3 次）。
-  停赛期没有比赛不会失败，会生成资讯版战报。手动重新 Run workflow 即可。
-- 「发送邮件和 PushPlus」失败：日志会写明是 PUSHPLUS_TOKEN 缺失、PushPlus
-  返回异常，还是已配置的邮件 SMTP 登录失败（邮件没配置时会跳过，不会因此失败）。
-  归档文件此时已经提交进仓库，不会丢；修好 Secrets 后手动补跑即可。
-  脚本绝不假成功：PushPlus 失败或已配置的邮件失败，整个 workflow 标红。
+- 「生成战报」失败：看日志定位阶段。ESPN scoreboard 挂掉时脚本会
+  自动用中文源（虎扑结构化比分+新闻标题比分）构造赛果兜底出刊，
+  预告/球星数据降级；生成阶段有全局时间预算（默认 720 秒），
+  超时跳过可选采集先出刊。停赛期没有比赛不会失败。
+- 「发送 PushPlus」失败：日志会写明是 PUSHPLUS_TOKEN 缺失还是
+  PushPlus 返回异常。归档已提交不丢；修好 Secrets 后手动补跑，
+  同日已有成功推送标记时会自动跳过不双推（强制重发需设
+  `NBA_FORCE_SEND=1`）。脚本绝不假成功，推送失败 workflow 标红。
+- 失败通知：workflow 备好版含 `if: failure()` 的 PushPlus 告警
+  步骤（见仓库根目录 `WORKFLOW-待粘贴.yml`，需在网页粘贴替换
+  `.github/workflows/NBA-Daily.yml` 后生效，含 CI 跑测试、
+  artifact 只传本期、删 SMTP 注入、归档 `git add -A` 带图片
+  清理删除与发送标记提交）。
 
 ## 本地运行（可选）
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt   # 依赖已锁版，升级先跑测试
+pip install -r requirements-dev.txt && python -m pytest tests/ -q
 python -m playwright install chromium
 python scripts/nba_daily.py --generate-only   # 只生成 nba/ 下的 HTML+PNG
 ```
