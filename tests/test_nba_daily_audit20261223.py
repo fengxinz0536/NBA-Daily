@@ -159,8 +159,8 @@ def test_summary_split_per_player():
     items = nd._cn_news_items(
         "留洋汇总：韩旭WNBL空砍26分10篮板，黄秋实日本B联赛砍下30分10篮板",
         "直播吧", NOW, "x")
-    players = {i["player"] for i in items}
-    assert {"韩旭", "黄秋实"} <= players
+    # 2026-12-28 起汇总帖整条过滤（宁缺毋滥），不再拆条
+    assert items == []
 
 
 def test_yang_context_window(monkeypatch):
@@ -169,6 +169,7 @@ def test_yang_context_window(monkeypatch):
                         lambda: [("主帅盛赞杨瀚森传球能力出色", old, "x")])
     monkeypatch.setattr(nd, "_fetch_hupu_titles", lambda: [])
     monkeypatch.setattr(nd, "_fetch_sina_titles", lambda: [])
+    monkeypatch.setattr(nd, "_fetch_tencent_titles", lambda: [])
     assert nd.yang_cn_context() == ""
 
 
@@ -366,7 +367,7 @@ def test_llm_id_anchoring_and_unknown_id_dropped(monkeypatch):
     out = nd.llm_narrative(NOW.date(), data, fallback)
     joined = "".join(out["sec3_items"])
     assert "编造条目" not in joined
-    assert "杜兰特代言解约：" in joined and "球星·" not in joined
+    assert "杜兰特解约代言：" in joined and "代言解约" not in joined and "球星·" not in joined
     assert "（来源：直播吧）" in joined
     assert out["validation_removed"] >= 1
     assert out["sec3_selection"]

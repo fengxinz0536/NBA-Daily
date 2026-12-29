@@ -51,8 +51,12 @@ def test_sec3_no_verbose_labels():
             "source": "直播吧"}
     out = nd._structured_sec3("球队·官宣", item)
     assert out.startswith("拉斯维加斯扩军：") and "球队·" not in out
+    # 标签内容对账：官方宣布内容即使旧标签传闻也不挂（传闻）
     out2 = nd._structured_sec3("球星·传闻", item)
-    assert out2.startswith("拉斯维加斯扩军（传闻）：")
+    assert out2.startswith("拉斯维加斯扩军：") and "（传闻）" not in out2
+    rumor = dict(item, summary_cn="曝联盟考虑在拉斯维加斯扩军。")
+    out3 = nd._structured_sec3("球队·官宣", rumor)
+    assert out3.startswith("拉斯维加斯扩军（传闻）：")
     assert nd.sec3_item_ok(out) and nd.sec3_item_ok(out2)
     assert nd.strip_sec3_label_prefix("球队·传闻 解约") == "解约"
 
@@ -163,7 +167,7 @@ def test_llm_team_attribution_fallback_and_provenance(monkeypatch):
     assert "球队归属" in out["provenance"]["sec2_paras"]
     assert out["sec1_headline"] == fallback["sec1_headline"]
     # 05/06 未提供原因写明
-    assert "未提供" in out["provenance"]["sec5_quote"]
+    assert "无合格引语撤05" in out["provenance"]["sec5_quote"]
     assert "未提供" in out["provenance"]["sec6_bullets"]
 
 
@@ -206,4 +210,4 @@ def test_tencent_and_nba_china_parsing():
     out = nd._parse_nba_china_rss(
         rss, datetime(2026, 12, 20, tzinfo=timezone.utc))
     assert len(out) == 1 and out[0]["label"] == "官宣"
-    assert out[0]["source"] == "NBA中国官方" and out[0]["score"] >= 90
+    assert out[0]["source"] == "NBA中国官方"  # RSSHub停用后不再高分保位

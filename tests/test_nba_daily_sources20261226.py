@@ -25,12 +25,15 @@ def test_clickbait_penalty():
 
 
 def test_sina_unique_only():
+    # 2026-12-28 起新浪优先全量入池，known_keys 只统计独有数
     titles = [("湖人官方宣布与里夫斯完成续约", NOW, "x"),
               ("勇士官方宣布签约新援补强内线", NOW, "y")]
     known = {nd._title_key("湖人官方宣布与里夫斯完成续约")}
-    star, team = nd._sina_star_items(NOW - timedelta(hours=72), NOW, known)
+    with mock.patch.object(nd, "_fetch_sina_titles", return_value=titles):
+        star, team = nd._sina_star_items(
+            NOW - timedelta(hours=72), NOW, known)
     heads = [i["headline"] for i in star + team]
-    assert heads and all("里夫斯" not in h for h in heads)
+    assert any("里夫斯" in h for h in heads)
 
 
 def test_rsshub_health_ordering():
@@ -45,8 +48,10 @@ def test_rsshub_health_ordering():
 def test_espn_pool_roundtrip(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "nba").mkdir()
+    from datetime import datetime as _dt, timezone as _tz
     art = {"headline": "Lakers sign guard to extension",
-           "description": "deal", "published": "2026-12-25T00:00:00Z",
+           "description": "deal",
+           "published": _dt.now(_tz.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "categories": [], "links": {"web": {"href": "u"}}}
     nd._NEWS_CACHE = [art]
     comment = nd._espn_pool_comment()
@@ -71,11 +76,16 @@ def test_tencent_promo_filtered():
     <pubDate>Fri, 25 Dec 2026 00:00:00 GMT</pubDate><link>u2</link></item>
     </channel></rss>""".encode()
     nd._TENCENT_TITLES_CACHE = None
-    with mock.patch.object(nd.requests, "get",
+    # RSSHub 已停用：公开页失败时抛错由调用方静默降级，不走微博
+    with mock.patch.object(nd, "_get_with_retry",
                            side_effect=Exception("js shell")), \
-         mock.patch.object(nd, "_rsshub_weibo", return_value=xml):
-        items = nd._fetch_tencent_titles()
-    assert len(items) == 1 and "杨瀚森" in items[0][0]
+         mock.patch.object(nd.requests, "get",
+                           side_effect=Exception("js shell")):
+        try:
+            nd._fetch_tencent_titles()
+            raise AssertionError("应抛错静默降级")
+        except RuntimeError as e:
+            assert "RSSHub渠道已停用" in str(e)
     nd._TENCENT_TITLES_CACHE = None
 
 

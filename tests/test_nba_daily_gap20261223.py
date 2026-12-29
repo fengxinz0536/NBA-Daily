@@ -29,7 +29,10 @@ def test_quote_platform_tail_cleaned():
     assert "精选大赏" not in q and "在线" not in q and "CBA" not in q
 
 def test_han_xu_summary_exception_and_linwei_value():
-    item = nd._cn_news_item("留洋汇总：韩旭WNBL空砍26分10篮板", "直播吧", NOW, "x")
+    # 汇总帖整条过滤；单场数据条正常入池
+    assert nd._cn_news_item(
+        "留洋汇总：韩旭WNBL空砍26分10篮板", "直播吧", NOW, "x") is None
+    item = nd._cn_news_item("韩旭WNBL空砍26分10篮板", "直播吧", NOW, "x")
     assert item and item["player"] == "韩旭"
     item2 = nd._cn_news_item("美媒将林葳列入大学赛场最被低估球员榜单", "直播吧", NOW, "x")
     assert item2 and item2["score"] >= 28

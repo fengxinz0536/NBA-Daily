@@ -64,7 +64,10 @@ def _data():
             "summary_cn": "据直播吧报道：16岁中锋赵博新将加盟塞尔维亚梅加，"
                           "世青赛场均3.6次盖帽。", "score": 50}],
         "star_news": {"star": [], "team": [], "topic": []},
-        "topic_rss": [], "trades": [], "injuries": [], "quotes": [],
+        "topic_rss": [], "trades": [], "injuries": [],
+        "quotes": [{"quote": "圣诞大战看马刺打尼克斯，文班亚马值得熬夜",
+                    "author": "球迷甲", "source": "虎扑", "lang": "zh",
+                    "lights": 88, "replies": 12, "thread": "圣诞大战前瞻"}],
         "upcoming": _upcoming(), "stale_days": 0, "pending": 0,
         "game_day": date(2026, 12, 24), "injured_names": set(),
     }
