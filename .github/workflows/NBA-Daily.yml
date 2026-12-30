@@ -1,13 +1,8 @@
 # ============================================================
-# 待粘贴 workflow 全文（Muse 无 workflows 权限，不能直接推
-# .github/workflows/，需老梦在网页操作一次）：
-#   仓库 → 代码 → .github/workflows/NBA-Daily.yml → 编辑（铅笔）
-#   → 全选删除 → 粘贴本文件全部内容 → 提交更改
-# 本文件本身只是备份/说明，不会被 GitHub 当 workflow 执行。
-# 相对旧版改动：①新增 test job 先跑全量测试，红了不生成不推送
-# ②失败时 PushPlus 发告警文本 ③artifact 只传本期文件
-# ④删除 SMTP 邮件注入（推送只有 PushPlus）⑤归档 git add -A
-# 带上图片30天清理的删除 ⑥发送后提交同日幂等标记防双推
+# NBA 每日战报 workflow（当前线上生效版本）
+#   定时：北京时间每天 14:30（UTC 06:30），也可在「操作」页手动补跑
+#   手动补跑日期经 env 传入并校验 YYYY-MM-DD，不直接拼接 shell
+#   流程：test job 先跑全量 pytest → 生成 → 归档 → 推送 → 标记 → artifact
 # ============================================================
 name: NBA 每日战报
 
@@ -69,9 +64,16 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          NEWS_RSS_URLS: ${{ secrets.NEWS_RSS_URLS }}
+          REPORT_DATE: ${{ inputs.date }}
         run: |
-          if [ -n "${{ inputs.date }}" ]; then
-            python scripts/nba_daily.py --generate-only --date "${{ inputs.date }}"
+          if [ -n "$REPORT_DATE" ]; then
+            if ! [[ "$REPORT_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+               || ! date -d "$REPORT_DATE" +%F >/dev/null 2>&1; then
+              echo "::error::补跑日期须为合法的 YYYY-MM-DD：$REPORT_DATE"
+              exit 1
+            fi
+            python scripts/nba_daily.py --generate-only --date "$REPORT_DATE"
           else
             python scripts/nba_daily.py --generate-only
           fi
@@ -91,9 +93,15 @@ jobs:
       - name: 发送 PushPlus（失败则 workflow 标红，同日已发自动跳过）
         env:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          REPORT_DATE: ${{ inputs.date }}
         run: |
-          if [ -n "${{ inputs.date }}" ]; then
-            python scripts/nba_daily.py --send-only --date "${{ inputs.date }}"
+          if [ -n "$REPORT_DATE" ]; then
+            if ! [[ "$REPORT_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+               || ! date -d "$REPORT_DATE" +%F >/dev/null 2>&1; then
+              echo "::error::补跑日期须为合法的 YYYY-MM-DD：$REPORT_DATE"
+              exit 1
+            fi
+            python scripts/nba_daily.py --send-only --date "$REPORT_DATE"
           else
             python scripts/nba_daily.py --send-only
           fi
@@ -112,9 +120,15 @@ jobs:
 
       - name: 上传本期文件为构建产物（排查用，只传本期）
         if: always()
+        env:
+          REPORT_DATE: ${{ inputs.date }}
         run: |
-          D="${{ inputs.date }}"
+          D="$REPORT_DATE"
           if [ -z "$D" ]; then D=$(TZ=Asia/Shanghai date +%F); fi
+          if ! [[ "$D" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "::warning::日期异常，跳过 artifact 复制：$D"
+            exit 0
+          fi
           mkdir -p artifact-out
           cp -v "nba/nba-$D.html" "nba/nba-$D.png" "nba/nba-$D-push.png" artifact-out/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
