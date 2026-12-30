@@ -96,7 +96,8 @@ def test_sec4_gate_filler_out_core_in():
                  "headline": "赵博新加盟塞尔维亚梅加",
                  "summary_cn": "赵博新加盟塞尔维亚梅加。",
                  "source": "新浪体育"}
-    assert not nd.sec4_item_qualifies(filler)
+    # 2026-12-30 老梦批 loomy 差距清单：分区/联盟级周最佳等荣誉改算里程碑可上
+    assert nd.sec4_item_qualifies(filler)
     assert nd.sec4_item_qualifies(core)
     assert not nd.sec4_item_qualifies(youth_low)
     assert nd.sec4_item_qualifies(milestone)
