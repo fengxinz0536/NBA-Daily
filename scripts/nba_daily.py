@@ -76,7 +76,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
@@ -2994,6 +2994,43 @@ def cn_item_fact_check(item):
     item["facts"] = extract_facts(head, body)
     return item
 
+_CN_DATE_RE = re.compile(
+    r"(?:(20\d{2})年)?(?<!\d)(1[0-2]|0?[1-9])月(3[01]|[12]\d|0?[1-9])日")
+
+
+def cn_text_dates(text, ref_date):
+    """正文/标题里的明确日期（X月Y日 / YYYY年X月Y日），无年份按战报日
+    推年（晚于战报日 1 天以上视为上一年）。"""
+    out = []
+    for m in _CN_DATE_RE.finditer(text or ""):
+        y = int(m.group(1)) if m.group(1) else ref_date.year
+        try:
+            d = date(y, int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            continue
+        if not m.group(1) and d > ref_date + timedelta(days=1):
+            try:
+                d = date(y - 1, d.month, d.day)
+            except ValueError:
+                continue
+        out.append(d)
+    return out
+
+
+def cn_item_stale(item, ref_date, days=2):
+    """04 海外中国球员条目时效判定（2026-12-30 冉珂嘉 12-24 旧闻漏网：
+    直播吧列表日期是当天，正文写的事件却是 12 月 24 日）。
+    正文/标题出现的明确日期全部早于战报日 days 天 → 旧闻；
+    条目无发布时间：有明确日期按日期判，无日期无法判定 → 不上。"""
+    text = " ".join(str(v) for k, v in item.items()
+                    if isinstance(v, str) and k not in ("link", "url", "source"))
+    dates = cn_text_dates(text, ref_date)
+    cutoff = ref_date - timedelta(days=days)
+    if dates:
+        return max(dates) < cutoff
+    return not item.get("when")
+
+
 def fetch_chinese_players(game_day, hours=48, limit=4, yang_has_news=False,
                           report_date=None):
     """中国球员当日资讯：WNBA 赛果 + 直播吧/虎扑/新浪体育中文新闻 + ESPN 新闻。
@@ -3004,8 +3041,14 @@ def fetch_chinese_players(game_day, hours=48, limit=4, yang_has_news=False,
     ESPN 英文新闻补位；同一球员只放一条。失败不影响出刊。
     """
     items = _chinese_wnba_games(game_day)
+    _ref_bj = _anchor_dt(report_date).astimezone(BEIJING).date()
+    _stale_n = 0
     for item in fetch_chinese_cn_news(hours=hours, limit=limit + 3,
                                       report_date=report_date):
+        if item["player"] != "杨瀚森" and cn_item_stale(item, _ref_bj):
+            _stale_n += 1
+            log(f"04 事件日期旧闻剔除：{item['player']} {item.get('headline', '')[:24]}")
+            continue
         if item["player"] == "杨瀚森":
             # 有比赛日由 yang 板块覆盖；无比赛日写待命+下一场，
             # 上一场旧闻不得充数（2026-12-23 误用昨日篮网条）
@@ -3059,6 +3102,8 @@ def fetch_chinese_players(game_day, hours=48, limit=4, yang_has_news=False,
                                        "具体细节以 ESPN 原文为准。"),
                     })
                     break
+    if _stale_n:
+        note_source("中国球员事件日期", f"正文日期早于48h剔除{_stale_n}条")
     # 取消保位配额（2026-12-29）：ESPN 补位条同过里程碑/单场
     # 核心数据门槛（泛动态条无数据自然出局），按分排序截断
     pool = [i for i in items + espn_items
@@ -3085,6 +3130,13 @@ def fetch_chinese_players(game_day, hours=48, limit=4, yang_has_news=False,
     _checked = []
     for i in pool[:limit + 3]:
         i = cn_item_fact_check(i)
+        # 正文补抓后再判一次事件日期：列表标题常不带日期，日期只在
+        # 正文里（冉珂嘉 12-24 旧闻 12-30 才上直播吧列表）
+        if i and i.get("player") != "杨瀚森" and cn_item_stale(i, _ref_bj):
+            _stale_n += 1
+            log(f"04 正文事件日期旧闻剔除：{i['player']} {i.get('summary_cn', '')[:30]}")
+            note_source("中国球员事件日期", f"正文日期早于48h剔除{_stale_n}条")
+            continue
         if i:
             _checked.append(i)
     items = _checked[:limit]
@@ -6294,6 +6346,9 @@ def select_sec3_items(data):
                         and item.get("event") not in ("表态", "动态", "里程碑预警", "全明星"):
                     extra = rewrite_cn(item.get("summary_cn", ""))
                     extra = re.sub(r"^据[^，。：]{2,12}报道[，：:]", "", extra)
+                    extra = cn_media_names(extra)
+                    if has_english_residue(extra):
+                        extra = ""
                     if extra and extra[:10] not in entry["template_text"]:
                         entry["template_text"] = re.sub(
                             r"。（来源：[^）]*）$",
@@ -6315,9 +6370,16 @@ def select_sec3_items(data):
         _label = reconcile_sec3_label(item, label)
         _prefix = label.split("·")[0] if "·" in label else ""
         _label_full = f"{_prefix}·{_label}" if _prefix in ("球星", "球队") else _label
+        _tt = cn_media_names(_structured_sec3(_label_full, item))
+        if has_english_residue(_tt):
+            # 映射不了中文的英文条目不上版，回滚占位，候选池下一条补位
+            seen_who.difference_update(persons)
+            if key[0]:
+                seen_cluster.discard(key)
+            note_source("03英文条目剔除", f"{item.get('headline', '')[:20]}")
+            return False
         entry.update({"label": _label, "label_full": _label_full,
-                      "score": score,
-                      "template_text": _structured_sec3(_label_full, item)})
+                      "score": score, "template_text": _tt})
         selected.append(entry)
         if _sec3_is_statement(item) or label == "话题":
             statement_n[0] += 1
@@ -6394,7 +6456,8 @@ def select_sec3_items(data):
                 "score": inj.get("score", 60), "event": "伤情",
                 "when": inj.get("when"), "summary_cn": text,
                 "template_text": text})
-    selected = [x for x in selected if not english_heavy(x["template_text"])]
+    selected = [x for x in selected
+                if not has_english_residue(cn_media_names(x["template_text"]))]
     # 硬去重终检（同人最多1条）+ 候选池补位：排名保位/全传闻换入/
     # 伤病条等绕过 _try_add 的路径也在这里兜住
     selected, _dup_removed = dedupe_sec3_entries(selected)
@@ -7354,6 +7417,106 @@ def scan_english_residue(nar):
                 warnings.append(key)
                 break
     return warnings
+
+
+# ---------- 03/04 英文残留强制处理（2026-12-30 「Siegel：…」上版） ----------
+# 旧逻辑只有两道：english_heavy 占比（拉丁字母≥8 才判，「Siegel」6 个
+# 字母漏过）+ scan_english_residue 只告警不处理（12-30 重跑注释写了
+# sec3_items 告警，页面照样上了英文）。现改为：能映射中文就替换，
+# 映射不了整条丢弃并回填，出版前整页再终检一次。
+_REPORTER_CN = {
+    "Shams Charania": "沙姆斯", "Charania": "沙姆斯", "Shams": "沙姆斯",
+    "Marc Stein": "斯坦因", "Stein": "斯坦因", "Sam Amick": "阿米克",
+    "Amick": "阿米克", "Woj": "沃神", "Wojnarowski": "沃神",
+    "Chris Haynes": "海恩斯", "Haynes": "海恩斯", "Jake Fischer": "费舍尔",
+    "Fischer": "费舍尔", "Michael Scotto": "斯科托", "Scotto": "斯科托",
+    "Stefan Bondy": "邦迪", "Bondy": "邦迪", "Ian Begley": "贝格利",
+    "Begley": "贝格利", "Anthony Slater": "斯莱特", "Slater": "斯莱特",
+}
+
+
+def cn_media_names(text):
+    """记者/球员英文名换中文（能映射才换），不做音译瞎猜。"""
+    t = cn_names_in_text(text or "")
+    for en, cn in sorted(_REPORTER_CN.items(), key=lambda kv: -len(kv[0])):
+        t = re.sub(rf"(?<![A-Za-z]){re.escape(en)}(?![A-Za-z])", cn, t)
+    return t
+
+
+def has_english_residue(text):
+    """映射后仍有英文人名/英文词（白名单缩写除外）即为残留。"""
+    t = str(text or "")
+    return bool(english_heavy(t) or english_residue_tokens(t))
+
+
+def enforce_chinese_sections(nar, fallback=None):
+    """03/04 英文残留强制处理（LLM 与模板两条路径共用，出版前调用）：
+    条目映射中文后仍有英文的整条丢弃，03 用模板条目回填；04 段落按句
+    剔除英文句（杨瀚森数据句是代码中文拼句，不受影响）；标题映射不了
+    回退模板标题。返回处理过的 nar（原地修改）。"""
+    fallback = fallback or {}
+    dropped = []
+    items = nar.get("sec3_items")
+    if isinstance(items, list):
+        kept = []
+        for it in items:
+            t = cn_media_names(it)
+            if has_english_residue(t):
+                dropped.append(f"03:{str(it)[:14]}")
+                continue
+            kept.append(t)
+        if len(kept) < len(items):
+            _subs = {re.split(r"[：:]", k, maxsplit=1)[0] for k in kept}
+            for fb in fallback.get("sec3_items") or []:
+                if len(kept) >= len(items):
+                    break
+                t = cn_media_names(fb)
+                sub = re.split(r"[：:]", t, maxsplit=1)[0]
+                if t in kept or sub in _subs or has_english_residue(t):
+                    continue
+                kept.append(t)
+                _subs.add(sub)
+        nar["sec3_items"] = kept
+    paras = nar.get("sec4_paras")
+    if isinstance(paras, list):
+        new_paras = []
+        for para in paras:
+            t = cn_media_names(para)
+            if has_english_residue(t):
+                sents = re.findall(r"[^。！？]+[。！？]?", t)
+                good = [x for x in sents if not has_english_residue(x)]
+                if len(good) < len(sents):
+                    dropped.append(f"04:{str(para)[:14]}")
+                t = "".join(good).strip()
+            if t:
+                new_paras.append(t)
+        nar["sec4_paras"] = new_paras
+    for key in ("sec3_headline", "sec4_headline"):
+        if not nar.get(key):
+            continue
+        t = cn_media_names(nar[key])
+        if has_english_residue(t):
+            fb = cn_media_names(fallback.get(key) or "")
+            dropped.append(f"{key}")
+            t = fb if fb and not has_english_residue(fb) else re.sub(
+                r"[A-Za-z][A-Za-z'’.\- ]*", "", t).strip(" ，,：:")
+        nar[key] = t
+    if dropped:
+        note_source("英文残留处理", f"丢弃/改写{len(dropped)}处：" + "，".join(dropped))
+        log(f"英文残留强制处理：{dropped}")
+    return nar
+
+
+_PAGE_EN_IGNORE = {"DAILY", "RECAP", "Daily", "Recap"}
+
+
+def page_english_residue(html_text):
+    """整页可见文本英文残留终检（去掉注释/样式/脚本/标签后扫描）。"""
+    t = re.sub(r"<!--.*?-->", " ", html_text or "", flags=re.S)
+    t = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", t, flags=re.S)
+    t = html_lib.unescape(re.sub(r"<[^>]+>", " ", t))
+    return sorted({tok for tok in english_residue_tokens(t)
+                   if tok not in _PAGE_EN_IGNORE})
 
 
 def team_attribution_errors(text, scorers, finals):
@@ -8726,6 +8889,7 @@ def _cutoff_label(report_date):
 def build_html(report_date, data, nar):
     """组装长图 HTML。板块动态编号：中国球员板块无消息时整块省略，
     后续板块编号自动顺延，不出现空板块；颜色按板块类型保持红/蓝交替感。"""
+    enforce_chinese_sections(nar)  # 幂等：main 已带模板兜底处理过一次
     date_dot = f"{report_date.year}.{report_date.month:02d}.{report_date.day:02d}"
     weekday = WEEKDAY_CN[report_date.weekday()]
     finals = data["finals"]
@@ -8976,6 +9140,9 @@ def build_html(report_date, data, nar):
     _prov_text = ",".join(f"{k}={v}" for k, v in _prov.items())
     _sel_text = "；".join(nar.get("sec3_selection") or [])
     _eng = scan_english_residue(nar)
+    _page_en = page_english_residue("\n".join(parts))
+    if _page_en:
+        _eng = _eng + [f"页面:{'/'.join(_page_en[:6])}"]
     if _eng:
         log(f"警告：上版前英文残留扫描命中字段 {_eng}")
     status_text = "；".join(f"{k}={v}" for k, v in SOURCE_STATUS.items())
@@ -9489,7 +9656,9 @@ def main():
     if not args.send_only:
         start_time_budget()
         data = collect_data(report_date)
-        nar = llm_narrative(report_date, data, template_narrative(report_date, data))
+        _fb_nar = template_narrative(report_date, data)
+        nar = llm_narrative(report_date, data, _fb_nar)
+        enforce_chinese_sections(nar, _fb_nar)
         log(f"叙述来源：{nar['source']}")
         out_dir.mkdir(parents=True, exist_ok=True)
         html_path.write_text(build_html(report_date, data, nar), encoding="utf-8")
