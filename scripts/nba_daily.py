@@ -69,6 +69,7 @@ PushPlus 未配置或推送失败：打印明确错误并以非零状态退出�
 """
 
 import argparse
+import hashlib
 import html as html_lib
 import json
 import os
@@ -8613,16 +8614,33 @@ def _wait_cdn_image(png_link):
     log("警告：长图 CDN 暂未探活成功，仍发送推送（点开时可能需稍等同步）")
 
 
-def send_pushplus(report_date, summary, png_link, push_link):
+def _png_cache_bust(report_date, push_png_path=None):
+    """生成确定性的 CDN 缓存参数：优先取推送图内容 SHA-256 前 8 位。
+
+    同日补跑/强制重发覆盖同名 PNG 后，只要图片内容变化 URL 就变化，
+    避免 jsdelivr 继续返回旧图；内容不变则 URL 不变，链接保持稳定。
+    本地图片不可读时回退到日期参数。
+    """
+    if push_png_path:
+        try:
+            p = Path(push_png_path)
+            if p.is_file():
+                return hashlib.sha256(p.read_bytes()).hexdigest()[:8]
+        except OSError:
+            pass
+    return f"{report_date:%Y%m%d}"
+
+
+def send_pushplus(report_date, summary, png_link, push_link, push_png_path=None):
     token = os.environ.get("PUSHPLUS_TOKEN", "").strip()
     if not token:
         raise RuntimeError("PushPlus 未发送：缺少 Secret PUSHPLUS_TOKEN")
     title = f"NBA日报 {report_date:%Y-%m-%d}"
-    _wait_cdn_image(push_link)
     # html 模板：微信推送里直接显示长图。图片文件名带日期、每天不重名，
-    # 再带确定性的日期参数 ?v=YYYYMMDD 防 CDN 旧缓存（同日补跑覆盖时
-    # 链接保持稳定，不用随机数）。
-    img_src = f"{push_link}?v={report_date:%Y%m%d}"
+    # 再带基于图片内容哈希的确定性参数 ?v=xxxxxxxx 防 CDN 旧缓存
+    # （同日补跑/强制重发覆盖时随内容变化，不用随机数）。
+    img_src = f"{push_link}?v={_png_cache_bust(report_date, push_png_path)}"
+    _wait_cdn_image(img_src)
     html_content = (
         f"<p>{html_lib.escape(summary)}</p>"
         # 点图/按钮打开全尺寸 PNG 长图（微信内可放大）。不要链 .html：
@@ -8753,7 +8771,7 @@ def main():
             log("仅生成模式，跳过发送。")
             return 0
 
-    # 发送阶段：两个渠道都试，任一失败最终非零退出
+    # 发送阶段：仅 PushPlus 渠道，失败最终非零退出
     if not html_path.exists() or not png_path.exists():
         log(f"错误：归档文件不存在（{html_path} / {png_path}），无法发送")
         return 1
@@ -8769,7 +8787,7 @@ def main():
             "（强制重发设 NBA_FORCE_SEND=1）。")
         return 0
     try:
-        send_pushplus(report_date, summary, png_link, push_link)
+        send_pushplus(report_date, summary, png_link, push_link, push_path)
     except Exception as e:  # noqa: BLE001
         log(f"错误：PushPlus失败：{e}")
         log("发送阶段存在失败，workflow 应标红")
