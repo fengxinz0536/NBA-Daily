@@ -1363,7 +1363,217 @@ def fetch_remix_next_game(report_date=None):
     return min(cands)[1]
 
 
-def fetch_yang_hansen(finals, upcoming, report_date=None):
+# ---------- 杨瀚森发展联盟数据（2026-12-30 重构·数据层） ----------
+# 12-30 期 04 只写「杨瀚森未出场」，漏掉他当天发展联盟首秀 22 分
+# 6 板 3 帽：旧代码只读 NBA boxscore，根本没有 G League 数据。
+# ESPN G League 公开接口（slug nba-development）有完整 boxscore，
+# 与 NBA 同一球员 ID（5217746，2026-12-30 实测）。抓不到静默降级，
+# 诊断注释记录。
+GLEAGUE_API = ("https://site.api.espn.com/apis/site/v2/sports/basketball/"
+               "nba-development")
+GLEAGUE_CN_PLAYERS = [
+    # (中文名, ESPN 球员 ID 或 None, 英文名匹配)
+    ("杨瀚森", YANG_HANSEN_ID, "Yang Hansen"),
+    ("曾凡博", None, "Fanbo Zeng"),
+]
+
+
+def _gleague_team_cn(abbr):
+    return _GLEAGUE_TEAM_CN.get(abbr or "", "发展联盟球队")
+
+
+def _gleague_half_points(summary, athlete_id, name_en):
+    """逐回合统计上/下半场得分；无逐回合返回 None。"""
+    plays = (summary or {}).get("plays") or []
+    first = second = 0
+    seen = False
+    for pl in plays:
+        if not pl.get("scoringPlay"):
+            continue
+        parts = [str((x.get("athlete") or {}).get("id"))
+                 for x in pl.get("participants") or []]
+        text = pl.get("text") or ""
+        if parts:
+            mine = bool(athlete_id) and parts[0] == str(athlete_id)
+        else:
+            mine = text.startswith(name_en + " makes")
+        if not mine:
+            continue
+        val = int(pl.get("scoreValue") or 0)
+        period = (pl.get("period") or {}).get("number") or 0
+        seen = True
+        if period <= 2:
+            first += val
+        else:
+            second += val
+    return (first, second) if seen else None
+
+
+def fetch_gleague_lines(report_date, players=None):
+    """报告日对应的美东前 1-2 天 G League 完赛场次里中国球员数据。
+
+    返回 [{player, team_cn, opp_cn, team_score, opp_score, win, home,
+    starter, stats{}, halves, tip_bj, date_us}]，失败返回 []。"""
+    players = players or GLEAGUE_CN_PLAYERS
+    base = report_date or datetime.now(BEIJING).date()
+    out, errs = [], []
+    for delta in (1, 2):
+        day = base - timedelta(days=delta)
+        try:
+            sb = fetch_json(f"{GLEAGUE_API}/scoreboard",
+                            params={"dates": day.strftime("%Y%m%d")},
+                            retries=2)
+        except Exception as e:  # noqa: BLE001
+            errs.append(f"美东{day}赛程失败:{type(e).__name__}")
+            continue
+        for event in sb.get("events") or []:
+            comp = (event.get("competitions") or [{}])[0]
+            if not (((comp.get("status") or {}).get("type") or {})
+                    .get("completed")):
+                continue
+            try:
+                summ = fetch_json(f"{GLEAGUE_API}/summary",
+                                  params={"event": event.get("id")},
+                                  retries=1)
+            except Exception as e:  # noqa: BLE001
+                errs.append(f"场次{event.get('id')}失败:{type(e).__name__}")
+                continue
+            sides = comp.get("competitors") or []
+            for team in (summ.get("boxscore") or {}).get("players") or []:
+                abbr = (team.get("team") or {}).get("abbreviation") or ""
+                for sblock in team.get("statistics") or []:
+                    names = sblock.get("names") or sblock.get("labels") or []
+                    for a in sblock.get("athletes") or []:
+                        ath = a.get("athlete") or {}
+                        hit = next((pl for pl in players
+                                    if (pl[1] and str(ath.get("id")) == pl[1])
+                                    or ath.get("displayName") == pl[2]), None)
+                        if not hit or a.get("didNotPlay"):
+                            continue
+                        stats = dict(zip(names, a.get("stats") or []))
+                        if not stats.get("MIN") or stats.get("MIN") in ("0", "--"):
+                            continue
+                        me = next((s for s in sides if ((s.get("team") or {})
+                                   .get("abbreviation")) == abbr), {})
+                        opp = next((s for s in sides if s is not me), {})
+                        try:
+                            tip = datetime.strptime(
+                                event.get("date") or "", "%Y-%m-%dT%H:%MZ"
+                            ).replace(tzinfo=timezone.utc).astimezone(BEIJING)
+                        except ValueError:
+                            tip = None
+                        ts, os_ = int(me.get("score") or 0), int(opp.get("score") or 0)
+                        out.append({
+                            "player": hit[0], "team_cn": _gleague_team_cn(abbr),
+                            "opp_cn": _gleague_team_cn(
+                                (opp.get("team") or {}).get("abbreviation")),
+                            "team_score": ts, "opp_score": os_, "win": ts > os_,
+                            "home": me.get("homeAway") == "home",
+                            "starter": bool(a.get("starter")), "stats": stats,
+                            "halves": _gleague_half_points(
+                                summ, str(ath.get("id")), hit[2]),
+                            "tip_bj": tip, "date_us": day.isoformat()})
+    note_source("发展联盟(中国球员)",
+                (f"抓取完成，{len(out)}条出场数据" if out else "无出场数据")
+                + (f"；失败：{'；'.join(errs[:3])}" if errs else ""))
+    out.sort(key=lambda x: x["tip_bj"] or datetime.min.replace(tzinfo=BEIJING),
+             reverse=True)
+    return out
+
+
+def gleague_sentence(line, debut=False):
+    """发展联盟出场一句话（全部数字来自 boxscore）。"""
+    s = line["stats"]
+    fg = s.get("FG", "")
+    three = s.get("3PT", "")
+    shoot = ""
+    m = re.match(r"(\d+)-(\d+)$", fg or "")
+    if m:
+        shoot = f"{m.group(2)}投{m.group(1)}中"
+        m3 = re.match(r"(\d+)-(\d+)$", three or "")
+        if m3 and int(m3.group(2)) > 0:
+            shoot += f"（三分{m3.group(2)}中{m3.group(1)}）"
+    when = (f"北京时间{line['tip_bj'].month}月{line['tip_bj'].day}日"
+            if line.get("tip_bj") else "")
+    venue = "主场" if line["home"] else "客场"
+    result = "大胜" if line["win"] and line["team_score"] - line["opp_score"] >= 20 \
+        else ("战胜" if line["win"] else "不敌")
+    if line["win"]:
+        game = (f"{line['team_cn']}{venue}{line['team_score']}:{line['opp_score']}"
+                f"{result}{line['opp_cn']}")
+    else:
+        game = (f"{line['team_cn']}{venue}{line['team_score']}:{line['opp_score']}"
+                f"不敌{line['opp_cn']}")
+    role = "首发" if line["starter"] else "替补"
+    tag = "发展联盟首秀" if debut else "发展联盟出战"
+    bits = [f"{s.get('PTS', '?')}分", f"{s.get('REB', '?')}篮板"]
+    for key, unit, th in (("AST", "助攻", 1), ("STL", "抢断", 2),
+                          ("BLK", "盖帽", 1)):
+        try:
+            if int(s.get(key) or 0) >= th:
+                bits.append(f"{s[key]}{unit}")
+        except ValueError:
+            pass
+    text = (f"{line['player']}{when}{tag}：{game}，他{role}{s.get('MIN', '?')}分钟，"
+            f"{shoot + '，' if shoot else ''}拿下{'、'.join(bits)}")
+    h = line.get("halves")
+    if h and h[0] == 0 and h[1] >= 10:
+        text += f"，上半场0分、下半场独得{h[1]}分"
+    elif h and h[1] == 0 and h[0] >= 10:
+        text += f"，得分全部来自上半场"
+    return text + "。"
+
+
+def gleague_headline(line, recalled=False):
+    s = line["stats"]
+    bits = f"{s.get('PTS', '?')}分{s.get('REB', '?')}板"
+    try:
+        if int(s.get("BLK") or 0) >= 3:
+            bits += f"{s['BLK']}帽"
+    except ValueError:
+        pass
+    head = f"{line['player']}发展联盟砍{bits}"
+    return head + ("后被召回" if recalled else "")
+
+
+def _gleague_debut_hint(name, report_date=None, hours=48):
+    """中文源标题点明「首秀/首战」才写首秀，不靠猜。"""
+    anchor = _anchor_dt(report_date)
+    cutoff = anchor - timedelta(hours=hours)
+    for fn in (_fetch_sina_titles, _fetch_zhibo8_titles,
+               _fetch_hupu_titles, _fetch_tencent_titles):
+        try:
+            titles = fn()
+        except Exception:  # noqa: BLE001
+            continue
+        for _t in titles:
+            title, when = _t[0], _t[1]
+            if when is not None and not (cutoff <= when <= anchor + timedelta(hours=12)):
+                continue
+            if name in title and re.search(r"发展联盟|混音|G联赛", title) \
+                    and re.search(r"首秀|首战|首次出战|第一场", title):
+                return True
+    return False
+
+
+def assignment_sentence(kind, title=""):
+    """下放/召回事实句：不把中文标题原文（问句/感叹标题党）搬上版。"""
+    others = []
+    m = re.search(r"召回(.{2,12}?)[！!。，]?$", title or "") or re.search(
+        r"下放(.{2,12}?)[！!。，]?$", title or "")
+    if m:
+        others = [x for x in re.split(r"和|与|、", m.group(1))
+                  if x and x != "杨瀚森" and re.fullmatch(r"[\u4e00-\u9fff·]{2,6}", x)]
+    who = "杨瀚森" + ("和" + "、".join(others[:2]) if others else "")
+    lead = "开拓者官方" if "官方" in (title or "") else "据中文源报道，开拓者"
+    if kind == "召回":
+        return f"{lead}已将{who}从发展联盟召回。"
+    if kind == "下放":
+        return f"{lead}已将{who}下放至发展联盟混音队。"
+    return ""
+
+
+def _fetch_yang_hansen_nba(finals, upcoming, report_date=None):
     """杨瀚森动态。返回 {"text": 说明, "has_news": 是否有值得单列板块的消息}。
 
     用户规则：当天没有中国球员/杨瀚森消息时不要硬加板块。判定：
@@ -1384,8 +1594,8 @@ def fetch_yang_hansen(finals, upcoming, report_date=None):
             _remix = (fetch_remix_next_game(report_date)
                       if _assign_kind == "下放" else "")
             _next = _yang_next_game(upcoming, report_date)
-            _detail = rewrite_cn(_assign_title).rstrip("。")
-            _text = (f"开拓者今日无比赛。据中文源报道，{_detail}。")
+            _text = ("开拓者今日无比赛。"
+                     + assignment_sentence(_assign_kind, _assign_title))
             if _remix:
                 _text += _remix + "。"
             if _next:
@@ -1496,6 +1706,70 @@ def fetch_yang_hansen(finals, upcoming, report_date=None):
                      f"无个人数据。{_yang_next_game(upcoming, report_date)}"),
             "has_news": True}
 
+
+
+def fetch_yang_hansen(finals, upcoming, report_date=None):
+    """杨瀚森动态（2026-12-30 重构）：NBA 出场/DNP + 发展联盟数据 +
+    下放/召回，四件事一件不漏，全部由代码按事实拼句。"""
+    yang = _fetch_yang_hansen_nba(finals, upcoming, report_date)
+    gl = []
+    if budget_ok(200, "发展联盟数据"):
+        try:
+            gl = [x for x in fetch_gleague_lines(report_date)
+                  if x["player"] == "杨瀚森"]
+        except Exception as e:  # noqa: BLE001
+            note_source("发展联盟(中国球员)", f"异常降级：{type(e).__name__}")
+            gl = []
+    if not gl:
+        return yang
+    line = gl[0]
+    _title, _kind = ("", "")
+    try:
+        _title, _kind = yang_assignment_context(report_date)
+    except Exception:  # noqa: BLE001
+        pass
+    debut = False
+    try:
+        debut = _gleague_debut_hint("杨瀚森", report_date)
+    except Exception:  # noqa: BLE001
+        pass
+    base = yang.get("text") or ""
+    game = next((g for g in finals or []
+                 if BLAZERS_ABBR in (g["home"]["abbr"], g["away"]["abbr"])), None)
+    nba_bits = []
+    recalled = _kind == "召回"
+    if recalled:
+        nba_bits.append(assignment_sentence("召回", _title).rstrip("。"))
+    if game is not None:
+        por = game["home"] if game["home"]["abbr"] == BLAZERS_ABBR else game["away"]
+        opp = game["away"] if por is game["home"] else game["home"]
+        try:
+            won = int(por["score"]) > int(opp["score"])
+        except (TypeError, ValueError):
+            won = None
+        res = (f"当晚开拓者{por['score']}:{opp['score']}"
+               f"{'击败' if won else '不敌' if won is False else '对阵'}{opp['cn']}")
+        m_dnp = re.search(r"杨瀚森未(?:出场|进入本场出场名单)(?:（([^）]*)）)?", base)
+        m_play = re.search(r"杨瀚森出场([^，]+)，得到([^，]+分)", base)
+        if m_play:
+            res += f"，他NBA出场{m_play.group(1)}、得到{m_play.group(2)}"
+        elif m_dnp:
+            res += f"，他未出场（{m_dnp.group(1) or '教练决定'}）"
+        nba_bits.append(res)
+    m_next = re.search(r"下一场[^。]*。", base)
+    parts = [gleague_sentence(line, debut=debut)]
+    if nba_bits:
+        parts.append("，".join(nba_bits) + "。")
+    if m_next:
+        parts.append(m_next.group(0))
+    yang.update({
+        "text": "".join(parts), "has_news": True, "gleague": line,
+        "gleague_debut": debut,
+        "gleague_headline": gleague_headline(line, recalled=recalled),
+    })
+    if _kind:
+        yang.update({"assignment": _kind, "assignment_title": _title})
+    return yang
 
 # ---------- 中国球员海外动态（杨瀚森之外） ----------
 # 用户规则（2026-12-19）：中国球员栏目不只有杨瀚森，WNBA 中国女篮
@@ -2568,13 +2842,13 @@ def _chinese_wnba_games(game_day):
     return items
 
 
-def yang_cn_context(report_date=None, hours=48):
+def _yang_cn_context_cands(report_date=None, hours=48):
     """中文源里杨瀚森的人味上下文标题（主帅评价/时隔复出/队记表态）。
 
     杨瀚森本场已有数据时中文新闻条会被去重跳过，主帅盛赞传球这类
     上下文随之丢失（2026-12-22 loomy 有、我们没有）。单独扫标题
     缓存取一条最有信息量的，取不到返回空串，不编造。"""
-    best, best_score = "", -1
+    cands = []
     anchor = _anchor_dt(report_date)
     cutoff = anchor - timedelta(hours=hours)
     for fn in (_fetch_sina_titles, _fetch_zhibo8_titles,
@@ -2615,10 +2889,110 @@ def yang_cn_context(report_date=None, hours=48):
                            (r"传球|妙传", 15)):
                 if re.search(pat, title):
                     score += w
-            if score > best_score and score >= 15:
-                best, best_score = title, score
-    return best
+            if score >= 15:
+                cands.append((score, title, _link))
+    cands.sort(key=lambda c: -c[0])
+    return cands
 
+
+
+_TITLEBAIT = re.compile(r"[？?！!]|^[^，。：:]{1,10}[：:]|一天双赛|太.{0,4}了|竟然|震惊|"
+                        r"虐菜|没有什么挑战")
+
+
+def is_titlebait(title):
+    """问句/感叹/「某某：」言论式标题——不可原样上版（2026-12-30）。"""
+    return bool(_TITLEBAIT.search(title or ""))
+
+
+def body_fact_sentence(body, must_any, max_len=90):
+    """从正文里取第一句含主体、陈述语气的事实句；取不到返回空串。"""
+    if not body:
+        return ""
+    for sent in re.split(r"(?<=[。！？!?])", body):
+        sent = _cn_clean(sent).strip(" 　")
+        if not (12 <= len(sent) <= max_len):
+            continue
+        if re.search(r"[？?！!]", sent):
+            continue
+        if not any(k in sent for k in must_any):
+            continue
+        if re.search(r"责任编辑|版权|点击|扫码|关注|下载", sent):
+            continue
+        return sent if sent.endswith("。") else sent + "。"
+    return ""
+
+
+def extract_facts(title, body):
+    """正文事实抽取（2026-12-30 重构·数据层）：主体/事件/状态/数字/时间。
+    只做抽取不做创作，供 03/04 写作以事实为准、LLM payload 引用。"""
+    text = f"{title or ''} {body or ''}"
+    status = ("传闻" if re.search(r"据悉|消息人士|传闻|曝|或将|有望|"
+                                r"待官宣|尚未官宣|尚待|知情人士", text)
+              else "官宣" if re.search(r"官方(宣布|确认|消息|公布)|官宣|正式(签约|宣布)", text)
+              else "")
+    numbers = re.findall(r"\d+(?:\.\d+)?(?:分|篮板|助攻|盖帽|抢断|亿美元|万美元|年|"
+                         r"次|场|胜|负|天|周|号签|%)", text)[:8]
+    when = re.findall(r"(?:北京时间)?\d{1,2}月\d{1,2}日|今天|昨天|今日|明日", text)[:2]
+    subjects = []
+    for cn in list(TEAM_CN.values()):
+        if cn and cn in text and cn not in subjects:
+            subjects.append(cn)
+    first_sent = body_fact_sentence(body, subjects or [""]) if body else ""
+    return {"status": status, "numbers": numbers, "when": when,
+            "subjects": subjects[:4], "fact": first_sent}
+
+
+def yang_cn_context(report_date=None, hours=48):
+    """杨瀚森人味上下文（主帅评价/队记表态/伤退背景），返回可上版的
+    事实句。2026-12-30 起：标题党/言论式标题必须有正文支撑，取正文
+    陈述句改写；正文取不到就不上（12-30「媒体人：…就是虐菜」「一天
+    双赛？…」原样上版）。陈述式干净标题在正文抓不到时可降级用。"""
+    try:
+        cands = _yang_cn_context_cands(report_date, hours)
+    except Exception:  # noqa: BLE001
+        return ""
+    for _score, title, link in cands[:4]:
+        must = ["杨瀚森", "小杨"]
+        if not re.search(r"杨瀚森|小杨", title):
+            must = [w for w in ("克林根", "罗威", "开拓者") if w in title] or ["开拓者"]
+        body = ""
+        if link and str(link).startswith("http"):
+            body = fetch_article_body(link, timeout=6)
+        fact = body_fact_sentence(body, must)
+        if fact:
+            return fact
+        if not is_titlebait(title):
+            return title
+        log(f"杨瀚森上下文标题无正文支撑、不上版：{title}")
+    return ""
+
+
+def cn_item_fact_check(item):
+    """中国球员条目正文核实（2026-12-30）：标题党/言论式标题必须有
+    正文事实支撑，改用正文陈述句；正文取不到就不上，不把标题原文
+    搬上版。干净陈述标题保持原样。"""
+    head = item.get("headline") or ""
+    if not head or not is_titlebait(head):
+        return item
+    body = item.get("description") or ""
+    if len(body) < 60 and str(item.get("link") or "").startswith("http"):
+        body = fetch_article_body(item["link"], timeout=6)
+    fact = body_fact_sentence(body, [item.get("player") or ""])
+    if not fact:
+        # 只是「手感不错！」式感叹前缀、主体是陈述+数据的，剥前缀后保留
+        _clean = re.sub(r"^[^，。：！!？?]{1,12}[！!]\s*", "", head)
+        if (_clean != head and not is_titlebait(_clean)
+                and (item.get("player") or "") in _clean):
+            fact = _clean.rstrip("。") + "。"
+        else:
+            log(f"中国球员条目无正文支撑、不上版：{head}")
+            return None
+    src = re.sub(r"^ESPN.*", "ESPN", item.get("source") or "中文媒体")
+    item = dict(item)
+    item["summary_cn"] = f"据{src}报道，{fact}"
+    item["facts"] = extract_facts(head, body)
+    return item
 
 def fetch_chinese_players(game_day, hours=48, limit=4, yang_has_news=False,
                           report_date=None):
@@ -2708,7 +3082,12 @@ def fetch_chinese_players(game_day, hours=48, limit=4, yang_has_news=False,
             _best[i["player"]] = i
     pool = list(_best.values())
     pool.sort(key=lambda i: -i.get("score", 0))
-    items = pool[:limit]
+    _checked = []
+    for i in pool[:limit + 3]:
+        i = cn_item_fact_check(i)
+        if i:
+            _checked.append(i)
+    items = _checked[:limit]
     log(f"中国球员资讯：{len(items)} 条"
         f"{[(i['player'], i['source']) for i in items] if items else ''}")
     return items
@@ -2795,6 +3174,33 @@ SEC4_GROUPS = ("NBA 赛场", "海外联赛", "留洋 / 青年赛场", "WNBA · �
                "CBA · 国内联赛", "WCBA · 国内联赛")
 
 
+def strip_titlebait_sentences(text):
+    """04 终检（2026-12-30）：引号外的问句/感叹句是标题原文残留
+    （「一天双赛？开拓者官方，已召回…！」），整句删除。"""
+    if not text or not re.search(r"[？?！!]", text):
+        return text
+    sents, cur, depth = [], "", 0
+    for ch in text:
+        cur += ch
+        if ch in "「“":
+            depth += 1
+        elif ch in "」”" and depth:
+            depth -= 1
+        elif ch in "。！？!?" and depth == 0:
+            sents.append(cur)
+            cur = ""
+    if cur:
+        sents.append(cur)
+    out = []
+    for sent in sents:
+        bare = re.sub(r"「[^」]*」|“[^”]*”", "", sent)
+        if re.search(r"[？?！!]", bare):
+            log(f"04终检删除标题党残句：{sent.strip()}")
+            continue
+        out.append(sent)
+    return "".join(out)
+
+
 def normalize_sec4_paras(paras, data):
     """sec4 段落规范化：分组按球员所属联赛强制归位、补来源标注。
 
@@ -2861,6 +3267,9 @@ def normalize_sec4_paras(paras, data):
             source_of.get(mentioned[0], "") if mentioned else "")
         if src and not re.search(r"来源[:：]|据[^，。]{1,12}报道", body):
             body = body.rstrip("。") + f"。（来源：{src}）"
+        body = strip_titlebait_sentences(body)
+        if not re.sub(r"（来源[:：][^）]*）", "", body).strip(" 。"):
+            continue
         out.append(f"【{group}】{body}")
     # 按分组顺序排（NBA -> WNBA -> NCAA · 校园与青年赛场），组内保持原序
     order = {g: i for i, g in enumerate(SEC4_GROUPS)}
@@ -4227,6 +4636,7 @@ def enrich_top_items(items, topn=20):
         for item, body in zip(todo, bodies):
             if body:
                 item["description"] = body
+                item["facts"] = extract_facts(item.get("headline", ""), body)
                 got += 1
     note_source("正文补抓", f"Top{topn}候选中{got}条已填正文首段")
     if got:
@@ -4256,6 +4666,11 @@ _SINA_NON_NBA = re.compile(
     r"上海男篮|山东男篮|山西男篮|青岛男篮|深圳男篮|广州男篮|"
     r"北控男篮|吉林男篮|天津男篮|江苏男篮|福建男篮|四川男篮|"
     r"南京男篮|宁波队|男篮官方|女篮官方|"
+    # 地方媒体/CBA 球队伤情通报（2026-12-30「鲁媒：山东发布伤情通报
+    # 高诗岩…对阵四川」进了 03）
+    r"鲁媒|辽媒|粤媒|京媒|沪媒|浙媒|疆媒|"
+    r"(?:山东|四川|辽宁|广东|浙江|新疆|北京|上海|广厦|广州|深圳|青岛|"
+    r"天津|江苏|福建|吉林|山西|同曦|北控|宁波|南京)(?:队|发布|官方|主场|客场)|"
     # 标题党/调侃帖（「俄克拉荷马的悲惨世界！教练比球员还多」）
     r"悲惨世界|太惨了|教练比球员还多|薪资专家|知名梗|调侃")
 _SINA_RECAP = re.compile(
@@ -4726,61 +5141,101 @@ def _relevance_keywords(finals, scorers, upcoming=None):
     return kws
 
 
+# 虎扑热评列表（2026-12-30 诊断）：旧版只抓 bbs.hupu.com/vote（湿乎乎的
+# 话题，全是讨论帖、没有[赛后]帖），12-29 又加了「只收[赛后]/对阵帖」
+# 过滤，两者叠加导致 12-30 一条帖子都进不了候选、05 撤版。不是被拦：
+# 列表页本地/海外均 200。修复：主列表改 bbs.hupu.com/all-nba（NBA
+# 热帖榜，含赛后流言板/战报帖与亮数），vote 作补充；相关性按当日比赛
+# 球队/球星命中，不再要求标题带 vs/赛后 字样。
+_HUPU_LIST_URLS = ("https://bbs.hupu.com/all-nba", "https://bbs.hupu.com/vote")
+
+
+def _parse_hupu_list(html_text):
+    """解析两种列表结构，返回 [(tid, 标题, 回复数)]。"""
+    out, seen = [], set()
+    for item in re.findall(r'<li class="bbs-sl-web-post-body">(.*?)</li>',
+                           html_text, re.S):
+        href = re.search(r'href="/(\d+)\.html"', item)
+        title_m = re.search(r'class="p-title"[^>]*>(.*?)</a>', item, re.S)
+        datum_m = re.search(r'post-datum">\s*(\d+)\s*/', item)
+        if href and title_m and href.group(1) not in seen:
+            seen.add(href.group(1))
+            out.append((href.group(1), _quote_clean(title_m.group(1)),
+                        int(datum_m.group(1)) if datum_m else 0))
+    for m in re.finditer(
+            r'<a href="/(\d{6,})\.html"[^>]*><span class="t-title">(.*?)</span>'
+            r'</a>(?:<span class="t-lights">\d+亮</span>)?'
+            r'(?:<span class="t-replies">(\d+)回复</span>)?', html_text, re.S):
+        if m.group(1) in seen:
+            continue
+        seen.add(m.group(1))
+        out.append((m.group(1), _quote_clean(m.group(2)),
+                    int(m.group(3) or 0)))
+    return out
+
+
+def _hupu_thread_list():
+    raw = []
+    for url in _HUPU_LIST_URLS:
+        try:
+            resp = requests.get(url, headers=_HUPU_UA, timeout=20)
+            resp.raise_for_status()
+            got = _parse_hupu_list(resp.text)
+            log(f"虎扑列表 {url} 解析 {len(got)} 帖")
+            ids = {r[0] for r in raw}
+            raw += [g for g in got if g[0] not in ids]
+        except Exception as e:  # noqa: BLE001
+            log(f"虎扑列表 {url} 抓取失败: {e}")
+    return raw
+
+
+def _rank_hupu_threads(raw, finals, scorers, kws):
+    """按当日比赛相关性排序帖子。返回 [(score, tid, title, replies)]。"""
+    _ft = {g[s_]["cn"] for g in finals or [] for s_ in ("away", "home")
+           if (g.get(s_) or {}).get("cn")}
+    _close = set()
+    for _g in finals or []:
+        if abs(int(_g["away"].get("score") or 0)
+               - int(_g["home"].get("score") or 0)) <= 5:
+            _close.update({_g["away"]["cn"], _g["home"]["cn"]})
+    threads = []
+    for tid, title, replies in raw:
+        title = re.sub(r"^\[流言板\]", "", title)
+        if re.search(r"选秀|生涯回顾|历史最佳|历史地位|退役后|\d{4}年|"
+                     r"谁更强|孰强孰弱|唇语|广告|赌博", title):
+            continue
+        hits = sum(1 for k in kws if k != "NBA" and k in title)
+        if not hits:
+            continue
+        score = hits * 100 + min(replies, 500) / 10
+        for _sc in (scorers or [])[:5]:
+            if _sc.get("name") and any(
+                    v in title for v in _name_variants(_sc["name"])):
+                score += 60
+        score += 50 * sum(1 for t_ in _close if t_ in title)
+        if re.search(r"赛后|全场|得到\d+分|砍下|\d+投\d+中|战报|险胜|"
+                     r"逆转|绝杀|大胜|不敌", title):
+            score += 80
+        if not finals and re.search(r"圣诞大战|阵容|薪资空间|补强|首轮",
+                                    title):
+            score += 40
+        if finals and not any(t_ in title for t_ in _ft) and score < 200:
+            # 只点到球星名、未点到当日对阵球队的帖，降权但不丢
+            score -= 40
+        threads.append((score, tid, title, replies))
+    return threads
+
+
 def fetch_hupu_quotes(finals, scorers, hours=48, max_threads=4, upcoming=None):
     """虎扑湿乎乎的话题：与当日比赛相关的热帖里抓高亮回复作引语。"""
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
     kws = _relevance_keywords(finals, scorers, upcoming)
-    try:
-        resp = requests.get("https://bbs.hupu.com/vote", headers=_HUPU_UA,
-                            timeout=20)
-        resp.raise_for_status()
-        list_html = resp.text
-    except Exception as e:  # noqa: BLE001
-        log(f"虎扑列表抓取失败，本期跳过虎扑引语: {e}")
+    raw = _hupu_thread_list()
+    if not raw:
+        note_source("虎扑热评", "两个列表页均抓取失败（海外网络/虎扑拦截），05无引语")
         return []
-    threads = []
-    for item in re.findall(r'<li class="bbs-sl-web-post-body">(.*?)</li>',
-                           list_html, re.S):
-        href = re.search(r'href="/(\d+)\.html"', item)
-        title_m = re.search(r'class="p-title"[^>]*>(.*?)</a>', item, re.S)
-        datum_m = re.search(r'post-datum">\s*(\d+)\s*/', item)
-        if not href or not title_m:
-            continue
-        title = _quote_clean(title_m.group(1))
-        replies = int(datum_m.group(1)) if datum_m else 0
-        hits = sum(1 for k in kws if k != "NBA" and k in title)
-        score = hits * 100 + min(replies, 500) / 10
-        # 当日焦点场次加权：险胜场/得分王所在场两队帖子优先抓
-        _f_teams = set()
-        for _g in finals or []:
-            if abs(int(_g["away"].get("score") or 0)
-                   - int(_g["home"].get("score") or 0)) <= 5:
-                _f_teams.update({_g["away"]["cn"], _g["home"]["cn"]})
-        for _sc in (scorers or [])[:3]:
-            _f_teams.add(_sc["team"])
-            if _sc.get("name") and any(
-                    v in title for v in _name_variants(_sc["name"])):
-                score += 60
-        score += 50 * sum(1 for t in _f_teams if t in title)
-        if title.startswith("[赛后]"):
-            score += 30
-        if not finals and re.search(r"圣诞大战|阵容|薪资空间|补强|首轮", title):
-            score += 40  # 休战日热评绑明日焦点/阵容话题
-        # 湿乎乎话题帖降权/过滤：有比赛日只取当日比赛专区帖
-        # （[赛后]或当日对阵帖），历史选秀/生涯话题帖不进
-        # （2026-12-29 约什杰克逊吸du历史帖384亮占热评）
-        if finals:
-            _ft = {g[s_]["cn"] for g in finals for s_ in ("away", "home")}
-            _game_thread = title.startswith("[赛后]") or (
-                any(t in title for t in _ft)
-                and re.search(r"vs|VS|对阵|赛后|战报|险胜|大胜|逆转|"
-                              r"不敌|击败|力克", title))
-            if not _game_thread or re.search(
-                    r"选秀|生涯回顾|历史最佳|历史地位|退役后", title):
-                continue
-            score += 80 if title.startswith("[赛后]") else 0
-        if hits and replies >= 10:
-            threads.append((score, href.group(1), title, replies))
+    threads = _rank_hupu_threads(raw, finals, scorers, kws)
+    note_source("虎扑热评", f"列表{len(raw)}帖，与当日比赛相关{len(threads)}帖")
     threads.sort(reverse=True)
     quotes = []
     for _score, tid, title, *_rest in threads[:max_threads]:
@@ -4825,6 +5280,8 @@ def fetch_hupu_quotes(finals, scorers, hours=48, max_threads=4, upcoming=None):
             if _thread_n >= 2:
                 break
     quotes.sort(key=lambda q: -q["lights"])
+    note_source("虎扑热评", f"列表{len(raw)}帖，相关{len(threads)}帖，"
+                f"抓{min(len(threads), max_threads)}帖得高亮引语{len(quotes)}条")
     log(f"虎扑引语候选：{len(quotes)} 条"
         f"{[(q['author'], q['lights']) for q in quotes[:3]] if quotes else ''}")
     return quotes[:10]  # 候选返回 10 条再过滤递补（审计8）
@@ -6040,7 +6497,12 @@ def template_narrative(report_date, data):
         if close:
             summary_bits.append(f"{len(close)}场打到最后5分以内")
     if yang_has_news:
-        if (data.get("yang") or {}).get("assignment") == "下放":
+        if (data.get("yang") or {}).get("gleague"):
+            _g = data["yang"]["gleague"]["stats"]
+            summary_bits.append(f"杨瀚森发展联盟砍{_g.get('PTS', '?')}分"
+                                + ("后被召回" if (data.get("yang") or {}).get(
+                                    "assignment") == "召回" else ""))
+        elif (data.get("yang") or {}).get("assignment") == "下放":
             summary_bits.append("杨瀚森被下放发展联盟")
         elif (data.get("yang") or {}).get("assignment") == "召回":
             summary_bits.append("杨瀚森被召回开拓者")
@@ -6329,7 +6791,9 @@ def template_narrative(report_date, data):
         _assign = (data.get("yang") or {}).get("assignment") or (
             "下放" if "下放" in yang else
             "召回" if "召回" in yang else "")
-        if _assign == "下放":
+        if (data.get("yang") or {}).get("gleague_headline"):
+            sec4_head = data["yang"]["gleague_headline"]
+        elif _assign == "下放":
             sec4_head = "杨瀚森被下放发展联盟"
         elif _assign == "召回":
             sec4_head = "杨瀚森被召回开拓者"
@@ -6358,7 +6822,7 @@ def template_narrative(report_date, data):
             if _assign not in _yang_text:
                 _at = (data.get("yang") or {}).get("assignment_title") or _yctx
                 _remix = (data.get("yang") or {}).get("remix_next") or ""
-                _yang_text = (f"据中文源报道，{rewrite_cn(_at).rstrip('。')}。"
+                _yang_text = (assignment_sentence(_assign, _at)
                               + (_remix + "。" if _remix else "")
                               + _yang_text)
             _yctx = "" if _assign in _yang_text else _yctx
@@ -7145,6 +7609,96 @@ def resolve_llm_config():
     return base_url, model
 
 
+# 免费模型链（2026-12-30 老梦：「免费模型看看能不能换掉」）：同一智谱 key，
+# 不花钱、不改 Secrets。glm-4.7-flash 最强但免费档高峰常 429/1305，
+# 退 glm-4.5-flash（稳、慢），再退 glm-4-flash / glm-4-flash-250414
+# （旧 ID 据称将下架，带版本后缀兜底）。Secrets 里的 LLM_MODEL 不再
+# 覆盖链首，只作最后兜底；可选 env LLM_MODELS（逗号分隔）整体覆盖。
+ZHIPU_FREE_CHAIN = ["glm-4.7-flash", "glm-4.5-flash", "glm-4-flash",
+                    "glm-4-flash-250414"]
+_THINKING_MODELS = re.compile(r"glm-4\.[5-9]|glm-z1", re.I)
+_RATE_LIMIT_CODES = ("1302", "1303", "1305", "1113")
+
+
+def resolve_llm_models(base_url=None):
+    if base_url is None:
+        base_url = resolve_llm_config()[0]
+    custom = [m.strip() for m in os.environ.get("LLM_MODELS", "").split(",")
+              if m.strip()]
+    if custom:
+        return custom
+    legacy = os.environ.get("LLM_MODEL", "").strip()
+    if re.search(r"bigmodel\.cn|z\.ai", base_url or ""):
+        chain = list(ZHIPU_FREE_CHAIN)
+        if legacy and legacy not in chain:
+            chain.append(legacy)
+        return chain
+    # 非智谱接口：不把智谱模型 ID 发给别家，只用配置的模型
+    return [legacy or "glm-4-flash"]
+
+
+def _llm_parse_json(content):
+    content = re.sub(r"^```(?:json)?|```$", "", (content or "").strip(),
+                     flags=re.MULTILINE)
+    try:
+        return json.loads(content)
+    except json.JSONDecodeError:
+        i, j = content.find("{"), content.rfind("}")
+        if i < 0 or j <= i:
+            raise
+        return json.loads(content[i:j + 1])
+
+
+def _llm_call_chain(base_url, api_key, prompt, models=None):
+    """按模型链逐个调用；限流/超时/空正文/JSON 坏立即换下一个。
+    返回 (parsed|None, 失败原因汇总, 实际模型)。"""
+    models = models or resolve_llm_models(base_url)
+    fails = []
+    for idx, model in enumerate(models):
+        if not budget_ok(90, f"LLM叙述({model})"):
+            fails.append(f"{model}:时间预算不足")
+            break
+        thinking = bool(_THINKING_MODELS.search(model))
+        body = {"model": model, "temperature": 0.4,
+                "max_tokens": 8192 if thinking else 4096,
+                "messages": [{"role": "user", "content": prompt}]}
+        if thinking:
+            # 关闭深度思考：思考会吃光 max_tokens 导致正文为空
+            body["thinking"] = {"type": "disabled"}
+        tries = 2 if idx == len(models) - 1 else 1
+        for attempt in range(tries):
+            try:
+                resp = requests.post(
+                    f"{base_url}/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json=body, timeout=_capped_timeout(150 if thinking else 120))
+                _code = getattr(resp, "status_code", 200)
+                _txt = str(getattr(resp, "text", "") or "")[:300]
+                if _code == 429 or (_code >= 400 and any(
+                        c in _txt for c in _RATE_LIMIT_CODES)):
+                    raise RuntimeError(f"限流HTTP{_code}:{_txt[:80]}")
+                resp.raise_for_status()
+                msg = resp.json()["choices"][0]["message"]
+                content = msg.get("content") or ""  # 忽略 reasoning_content
+                if not content.strip():
+                    raise ValueError("正文为空（思考吃光额度）")
+                parsed = _llm_parse_json(content)
+                if not isinstance(parsed, dict):
+                    raise ValueError("返回非JSON对象")
+                note_source("LLM模型链", "；".join(fails + [f"{model}:成功"]))
+                if fails:
+                    log(f"LLM 模型链：{'；'.join(fails)}，最终用 {model}")
+                return parsed, "", model
+            except Exception as e:  # noqa: BLE001
+                err = f"{type(e).__name__}: {e}"[:120]
+                log(f"LLM {model} 第{attempt + 1}次失败: {err}")
+                if attempt == tries - 1 or "限流" in err:
+                    fails.append(f"{model}:{err}")
+                    break
+    note_source("LLM模型链", "；".join(fails) or "无可用模型")
+    return None, "；".join(fails), ""
+
+
 def llm_narrative(report_date, data, fallback):
     """可选 LLM 叙述：配置了 LLM_API_KEY 才调用，失败回退模板。
 
@@ -7161,7 +7715,7 @@ def llm_narrative(report_date, data, fallback):
         note_source("LLM叙述", "未配置LLM_API_KEY，走模板")
         out = dict(fallback); out["source"] = "template（未配置LLM_API_KEY）"
         return out
-    base_url, model = resolve_llm_config()
+    base_url, _legacy_model = resolve_llm_config()
     _selected = select_sec3_items(data)
     payload_data = {
         "report_date_beijing": str(report_date),
@@ -7196,6 +7750,12 @@ def llm_narrative(report_date, data, fallback):
         } for sc in data["scorers"]],
         "yang_hansen": data["yang"]["text"],
         "yang_has_news": data["yang"]["has_news"],
+        # 发展联盟结构化数据（2026-12-30）：sec4 必须写出，标题体现
+        "yang_gleague": ({k: v for k, v in data["yang"]["gleague"].items()
+                          if k != "tip_bj"}
+                         if (data.get("yang") or {}).get("gleague") else None),
+        "yang_sec4_headline_hint": (data.get("yang") or {}).get(
+            "gleague_headline", ""),
         "blazers_played_this_game_day": any(
             BLAZERS_ABBR in (g["home"]["abbr"], g["away"]["abbr"])
             for g in data["finals"]),
@@ -7206,8 +7766,11 @@ def llm_narrative(report_date, data, fallback):
         "yang_context_cn": yang_cn_context(report_date) if chinese_has_news(data) else "",
         "chinese_players": [{"player": i["player"], "league": i["league"],
                              "source": i["source"],
-                             "headline": i["headline"],
+                             # 标题党标题不给模型，防原样上版（2026-12-30）
+                             "headline": ("" if is_titlebait(i["headline"])
+                                          else i["headline"]),
                              "description": i["description"],
+                             "facts": i.get("facts") or {},
                              "summary_cn": i["summary_cn"]}
                             for i in (data.get("chinese_players") or [])],
         "chinese_has_news": chinese_has_news(data),
@@ -7223,6 +7786,8 @@ def llm_narrative(report_date, data, fallback):
             "description": (x.get("description") or "")[:500],
             "source": x.get("source", ""),
             "facts_cn": x.get("summary_cn", ""),
+            # 正文抽取事实（状态/数字/时间/主体/首句），写作以此为准
+            "body_facts": x.get("facts") or {},
         } for x in _selected],
         # 真实引语候选（抓到的才有，空数组=没有，不要编造大V引语）
         "real_quotes": [{"quote": q["quote"], "author": q["author"],
@@ -7271,6 +7836,11 @@ def llm_narrative(report_date, data, fallback):
         "杨瀚森段（克林根/罗威伤退是机会背景、拓媒发声是上下文，"
         "有比赛日也写），中文 headline 改写成叙述并标来源，"
         "英文翻译改写，不编造标题外细节；sec4 绝不放全联盟伤病名单。"
+        "yang_gleague 非空时，杨瀚森段第一句必须写他的发展联盟比赛（球队、比分、"
+        "首发/替补、出场分钟、投篮命中、得分篮板盖帽等，数字只用 yang_gleague），"
+        "再写召回/当晚NBA是否出场；sec4_headline 必须体现发展联盟表现（可参照 "
+        "yang_sec4_headline_hint），严禁只写「未出场」了事；chinese_players 的 headline "
+        "为空表示原标题是标题党，只能依据 summary_cn/facts 写，严禁写问句感叹句。"
         "②games_count 为 0 是全联盟休战日：版面只出四板块（01联盟资讯sec3/02中国球员sec4/03热评sec5/04预告sec6），sec1/sec2不展示，summary写全联盟休战，sec3六条大事、sec5选明日焦点/阵容话题双条、sec6主题条带战绩场均。"
         "③sec3_items 必须按 sec3_candidates 逐条返回对象数组 "
         "[{\"id\": item_id, \"subhead\": 人物+事件短标题, \"body\": "
@@ -7306,36 +7876,10 @@ def llm_narrative(report_date, data, fallback):
         "sec6_bullets（字符串数组）。\n"
         + json.dumps(payload_data, ensure_ascii=False)
     )
-    parsed, last_err = None, None
-    for attempt in (1, 2):
-        try:
-            resp = requests.post(
-                f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={"model": model, "temperature": 0.4,
-                      "max_tokens": 4096,
-                      "messages": [{"role": "user", "content": prompt}]},
-                timeout=_capped_timeout(180),
-            )
-            resp.raise_for_status()
-            content = resp.json()["choices"][0]["message"]["content"]
-            content = re.sub(r"^```(?:json)?|```$", "",
-                             content.strip(), flags=re.MULTILINE)
-            try:
-                parsed = json.loads(content)
-            except json.JSONDecodeError:
-                # GLM 偶发在 JSON 前后带解释文字：截取最外层大括号再解析
-                i, j = content.find("{"), content.rfind("}")
-                if i < 0 or j <= i:
-                    raise
-                parsed = json.loads(content[i:j + 1])
-            break
-        except Exception as e:  # noqa: BLE001
-            last_err = e
-            log(f"LLM 叙述第{attempt}次调用失败: {type(e).__name__}: {e}")
+    parsed, last_err, model = _llm_call_chain(base_url, api_key, prompt)
     if parsed is None:
-        reason = f"{type(last_err).__name__}: {last_err}"[:160]
-        log(f"LLM 叙述两次失败，回退模板叙述，原因: {reason}")
+        reason = f"{last_err}"[:200]
+        log(f"LLM 叙述模型链全部失败，回退模板叙述，原因: {reason}")
         note_source("LLM叙述", f"调用失败走模板（{reason}）")
         out = dict(fallback)
         out["source"] = f"template（LLM失败：{reason}）"
@@ -7377,6 +7921,22 @@ def llm_narrative(report_date, data, fallback):
                 out["sec4_paras"] = fallback["sec4_paras"]
                 _reasons["sec4_headline"] = _reasons["sec4_paras"] = (
                     f"sec4缺{_assign}硬规则校验回退")
+    # 发展联盟硬保位（2026-12-30 重构）：杨瀚森有 G League 出场数据时，
+    # sec4 正文必须写出得分（12-30 漏写 22 分首秀），标题也要体现
+    _gl = (data.get("yang") or {}).get("gleague")
+    if chinese_has_news(data) and _gl:
+        _pts = f"{_gl['stats'].get('PTS', '')}分"
+        _s4body = "".join(out.get("sec4_paras") or [])
+        _s4head = out.get("sec4_headline") or ""
+        if _pts not in _s4body or not re.search(r"发展联盟|G联赛|混音", _s4body):
+            log("警告：LLM sec4 漏写杨瀚森发展联盟数据，回退模板 sec4。")
+            out["sec4_headline"] = fallback["sec4_headline"]
+            out["sec4_paras"] = fallback["sec4_paras"]
+            _reasons["sec4_headline"] = _reasons["sec4_paras"] = (
+                "sec4缺发展联盟数据硬保位回退")
+        elif _pts not in _s4head and "发展联盟" not in _s4head:
+            out["sec4_headline"] = fallback["sec4_headline"]
+            _reasons["sec4_headline"] = "sec4标题未体现发展联盟表现回退"
     # sec4 伤病名单校验：正文出现 2 名以上其他球员（塞了全联盟伤病
     # 名单的典型特征）则回退模板 sec4；杨瀚森本人伤情不受影响。
     if chinese_has_news(data) and out.get("sec4_paras"):
@@ -8511,8 +9071,8 @@ def collect_data(report_date):
         if _ak and _ak not in yang.get("text", ""):
             _remix = (fetch_remix_next_game(report_date)
                       if _ak == "下放" else "")
-            yang["text"] = (yang["text"].rstrip("。") + "。据中文源报道，"
-                            + rewrite_cn(_at).rstrip("。") + "。"
+            yang["text"] = (yang["text"].rstrip("。") + "。"
+                            + assignment_sentence(_ak, _at)
                             + (_remix + "。" if _remix else ""))
             yang.update({"has_news": True, "assignment": _ak,
                          "assignment_title": _at, "remix_next": _remix})

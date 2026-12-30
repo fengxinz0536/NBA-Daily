@@ -55,6 +55,11 @@ PushPlus 是必备推送：没填或推送失败，workflow 会报错标红，�
 | `LLM_API_KEY` | 智谱开放平台 API Key | （在智谱控制台复制） |
 | `LLM_BASE_URL` | 接口地址（不填默认智谱 `https://open.bigmodel.cn/api/paas/v4`） | 同左 |
 | `LLM_MODEL` | 模型名（不填默认 `glm-4-flash` 免费版） | `glm-4-flash` |
+| `LLM_MODELS` | 可选，逗号分隔的模型链，整体覆盖默认链 | `glm-4.7-flash,glm-4.5-flash` |
+
+> 2026-12-30 起免费模型链：接口为智谱时依次尝试 `glm-4.7-flash` → `glm-4.5-flash` → `glm-4-flash` → `glm-4-flash-250414`，限流（429/1305/1302）、超时、空正文、JSON 损坏立即换下一个；`LLM_MODEL` 若不在链中则作最后兜底。思考模型关闭深度思考（`thinking: disabled`），只读 `content`。实际使用的模型与各模型失败原因写进归档 HTML 诊断注释「LLM模型链」。同一个智谱 key，不花钱、不需改 Secrets。
+>
+> 同日数据层：04 接入 ESPN 发展联盟（G League）接口，杨瀚森下放/发展联盟数据/召回/当晚 NBA 是否出场由代码按事实拼句；标题党/言论式中文标题须有正文支撑才上版；虎扑热评主列表改为 bbs.hupu.com/all-nba。
 
 当前用智谱 GLM 免费版。只填 `LLM_API_KEY` 就会走智谱默认地址+
 免费模型，Secrets 少填一项也不会误配到付费供应商。
