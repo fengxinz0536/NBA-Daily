@@ -231,11 +231,10 @@ Actions 页面点进失败的那次运行，看红色步骤的日志：
   PushPlus 返回异常。归档已提交不丢；修好 Secrets 后手动补跑，
   同日已有成功推送标记时会自动跳过不双推（强制重发需设
   `NBA_FORCE_SEND=1`）。脚本绝不假成功，推送失败 workflow 标红。
-- 失败通知：workflow 备好版含 `if: failure()` 的 PushPlus 告警
-  步骤（见仓库根目录 `WORKFLOW-待粘贴.yml`，需在网页粘贴替换
-  `.github/workflows/NBA-Daily.yml` 后生效，含 CI 跑测试、
+- 失败通知：`.github/workflows/NBA-Daily.yml`（当前线上生效版本）
+  含 `if: failure()` 的 PushPlus 告警步骤，以及 CI 跑测试、
   artifact 只传本期、删 SMTP 注入、归档 `git add -A` 带图片
-  清理删除与发送标记提交）。
+  清理删除与发送标记提交。
 
 ## 本地运行（可选）
 
