@@ -3661,6 +3661,12 @@ def classify_event(text):
                  r"(解约|终止合作|结束合作|退出|谈判)"
                  r"|(解约|终止合作).{0,18}(耐克|品牌|代言|FBL)", t):
         return "品牌合作", 62
+    # 待官宣/传闻的交易不是里程碑（2026-12-30「勇士与奇才达成重磅
+    # 交易，安东尼·戴维斯送往勇士（待官宣）」因标题里的里程碑字样
+    # 被误挂「里程碑」，与交易事实矛盾）
+    if re.search(r"待官宣|尚未官宣|有待官方确认|等待官方确认|传闻|曝|据悉", t) \
+            and re.search(r"交易|送往|换来|换回|送至|交易得到", t):
+        return "交易升温", 78
     # 里程碑预警（还没达成）降权，与已达成里程碑分开
     if re.search(r"里程碑预警|距.{0,10}仅差|有望达成|即将达成|还差\d+分.{0,6}里程碑", t):
         return "里程碑预警", 52
@@ -3732,6 +3738,7 @@ def classify_label(text, kind=""):
     重伤等已发生事实不标传闻。"""
     t = text or ""
     if re.search(r"否认|辟谣|曝|据悉|传闻|有意|考虑|可能|或将|有望|"
+                 r"待官宣|尚未官宣|有待官方确认|等待官方确认|"
                  r"reportedly|sources?:|rumor|interest in|expected to", t, re.I):
         return "传闻"
     if re.search(r"里程碑预警|距.{0,10}仅差|有望达成|即将达成", t):
@@ -3779,6 +3786,12 @@ def fix_editorial_typos(text):
     return (text or "").replace("代言解约", "解约代言")
 
 
+def fix_verb_stack(text):
+    """拦截「空砍轰下/空砍砍下」等动词叠加病句（2026-12-28）。"""
+    return re.sub(r"空砍(?:砍下|轰下|拿下|交出|贡献|揽下|打出|送上)",
+                  "空砍", text or "")
+
+
 def reconcile_sec3_label(item, label=""):
     """03 标签与条目内容语义对账。
 
@@ -3794,6 +3807,7 @@ def reconcile_sec3_label(item, label=""):
     else:
         text, source = str(item or ""), ""
     if re.search(r"否认|辟谣|曝|据悉|传闻|有意|考虑|可能|或将|有望|"
+                 r"待官宣|尚未官宣|有待官方确认|等待官方确认|"
                  r"若.{0,12}(?:解约|交易)|预计.{0,12}(?:追求|解约|交易)",
                  text):
         return "传闻"
@@ -4259,6 +4273,10 @@ def _cn_star_score(title):
 
 def _cn_subhead(title, who):
     """03 小标题：人物+事件，不截断成「克莱距300」式半截话。"""
+    # 待官宣/传闻的交易不得挂「里程碑」（2026-12-30 交易传闻误上版）
+    if re.search(r"待官宣|尚未官宣|有待官方确认|等待官方确认|传闻|曝|据悉",
+                 title) and re.search(r"交易|送往|换来|换回|送至", title):
+        return f"{who or '联盟'}交易动态"
     for pat, fmt in (
             (r"里程碑", "{who}里程碑"),
             (r"伤缺|扭伤|骨挫伤|缺阵|评估", "{who}伤情"),
@@ -6208,6 +6226,8 @@ def template_narrative(report_date, data):
                 bits.append(hero_bit(idx, sc))
             idx += 1
         para = "；".join(bits) + "。"
+        # 模板病句拦截：「空砍」与「轰下/砍下」等动词叠加（2026-12-28）
+        para = fix_verb_stack(para)
         # 全面数据亮点：0失误的20+10、空砍定性（数据有才写）
         for sc in heroes:
             if (sc.get("turnovers") == 0 and sc["points"] >= 20
@@ -6965,6 +6985,81 @@ def sec2_stat_errors(text, finals):
     return errors
 
 
+def sec1_headline_stat_errors(text, finals, scorers=None):
+    """01 标题球员得分对账（2026-12-30「弗拉格40+三双」实为39分，
+    同页 02 正文却写「39分、11篮板、10助攻」）。只对标题中点到
+    具体球员姓名且紧跟分数的表述核对 boxscore，避免误伤比分/连胜。"""
+    t = text or ""
+    if not t or not finals:
+        return []
+    lookup = {}
+    for r in player_lines(finals).values():
+        if r.get("points") is None:
+            continue
+        for nm in [r["name"]] + [v for v in _name_variants(r["name"])
+                                 if len(v) >= 2]:
+            lookup[nm] = r
+    for sc in scorers or []:
+        if sc.get("name") and sc.get("points") is not None:
+            lookup.setdefault(sc["name"], sc)
+    names = sorted(lookup, key=len, reverse=True)
+    if not names:
+        return []
+    pat = re.compile("|".join(re.escape(n) for n in names))
+    errors = []
+    for m in pat.finditer(t):
+        row = lookup[m.group(0)]
+        actual = row.get("points")
+        if actual is None:
+            continue
+        claim = re.match(
+            r"\s*[^，,。；;]{0,6}?(\d+)\s*(\+)?\s*(?:分|三双|双)",
+            t[m.end():m.end() + 14])
+        if not claim:
+            continue
+        num, plus = int(claim.group(1)), bool(claim.group(2))
+        # 「40+三双」表示至少40分；「39分」为精确值
+        if plus and num > actual:
+            errors.append(f"{row['name']}标题写{num}+，实际{actual}分")
+        elif not plus and num != actual:
+            errors.append(f"{row['name']}标题写{num}分，实际{actual}分")
+    return errors
+
+
+_TEAM_CN_NAMES = sorted(set(TEAM_CN.values()), key=len, reverse=True)
+
+
+def _focus_pair_from_bullet(bullet):
+    """从 06 首条分析条抽取焦点对阵 (客队, 主队)，用于生成与正文
+    一致的板块标题（2026-12-30 标题写活塞/奇才，正文首条却是
+    火箭客场挑战勇士）。"""
+    t = bullet or ""
+    for rx in (
+            r"([\u4e00-\u9fff]{2,7}?)(?:客场挑战|客场对阵|主场迎战|"
+            r"主场对阵|客战|挑战|迎战|主场迎)([\u4e00-\u9fff]{2,7}?)",
+            r"([\u4e00-\u9fff]{2,7}?)\s*vs\.?\s*([\u4e00-\u9fff]{2,7}?)"):
+        for m in re.finditer(rx, t, re.I):
+            a = next((x for x in _TEAM_CN_NAMES if x in m.group(1)), None)
+            b = next((x for x in _TEAM_CN_NAMES if m.group(2).startswith(x)), None)
+            if a and b and a != b:
+                return a, b
+    return None
+
+
+def _headline_similarity(a, b):
+    """两条板块标题的归一化字符重合度（去标点与常见前缀）。"""
+    def _clean(t):
+        t = re.sub(r"[\s，,。！!？?：:·、「」『』\"'“”‘’（）()\-—]", "",
+                   t or "")
+        return t.replace("杨瀚森未出场", "")
+    x, y = _clean(a), _clean(b)
+    if not x or not y:
+        return 0.0
+    if x in y or y in x:
+        return 1.0
+    return len(set(x) & set(y)) / max(len(set(x) | set(y)), 1)
+
+
 def sec2_completeness_errors(headline, paras, scorers, finals):
     """02 完整性闸门：人数下限、每人带队名与数据、排序、标题。
 
@@ -7296,6 +7391,13 @@ def llm_narrative(report_date, data, fallback):
             out["sec4_headline"] = fallback["sec4_headline"]
             out["sec4_paras"] = fallback["sec4_paras"]
             _reasons["sec4_headline"] = _reasons["sec4_paras"] = f"sec4疑似伤病名单校验回退（{others[:3]}）"
+    # 病句拦截：「空砍」不与「砍下/轰下」等动词叠加（2026-12-28）
+    for _k in ("sec1_intro", "sec2_headline", "sec2_paras", "summary"):
+        _v = out.get(_k)
+        if isinstance(_v, list):
+            out[_k] = [fix_verb_stack(x) for x in _v]
+        elif _v:
+            out[_k] = fix_verb_stack(_v)
     # sec2 校验：提到的得分数字须能在 top_scorers 里找到对应球员，
     # 出现数据里没有的「XX分」且球员名不在榜单时整段回退模板
     if out.get("sec2_paras"):
@@ -7347,16 +7449,33 @@ def llm_narrative(report_date, data, fallback):
             log(f"警告：LLM {key} 是通用词/英文标题「{out[key]}」，回退模板标题。")
             _reasons[key] = f"标题通用词/英文校验回退（原标题「{out[key]}」）"
             out[key] = fallback.get(key)
-    # sec1 标题流水账校验：罗列 >=3 支球队/多场结果的标题回退模板
+    # sec1 标题流水账校验：罗列 >=3 支球队/多场结果，或 >=4 名球员配
+    # >=3 处得分（2026-12-30 五人得分串烧）的标题回退模板
     # 单点标题（2026-12-23「NBA常规赛：奇才逆转猛龙，活塞击败
     # 雷霆，独行侠大胜勇士」）
     if out.get("sec1_headline") and out["sec1_headline"] != fallback.get("sec1_headline"):
-        _teams_in_head = [cn for cn in set(TEAM_CN.values())
-                          if cn in out["sec1_headline"]]
-        if len(_teams_in_head) >= 4 or out["sec1_headline"].startswith("NBA常规赛"):
-            log(f"警告：LLM sec1_headline 流水账罗列{_teams_in_head}，回退模板标题。")
+        _h1 = out["sec1_headline"]
+        _teams_in_head = [cn for cn in set(TEAM_CN.values()) if cn in _h1]
+        _players_in_head = {sc["name"] for sc in (data["scorers"] or [])
+                            if sc.get("name") and sc["name"] in _h1}
+        _score_phrases = len(re.findall(r"\d+\+?\s*(?:分|三双)", _h1))
+        if (len(_teams_in_head) >= 4 or _h1.startswith("NBA常规赛")
+                or (len(_players_in_head) >= 4 and _score_phrases >= 3)):
+            log(f"警告：LLM sec1_headline 流水账罗列{_teams_in_head}"
+                f"/{len(_players_in_head)}人，回退模板标题。")
             out["sec1_headline"] = fallback.get("sec1_headline")
             _reasons["sec1_headline"] = "标题流水账罗列多场，校验回退"
+    # sec1 标题得分对账：与 boxscore/02 正文冲突（2026-12-30
+    # 「弗拉格40+三双」实际 39 分）即回退模板标题
+    if out.get("sec1_headline") and out["sec1_headline"] != fallback.get("sec1_headline"):
+        _e1 = sec1_headline_stat_errors(out["sec1_headline"],
+                                        data.get("finals") or [],
+                                        data.get("scorers") or [])
+        if _e1:
+            log(f"警告：LLM sec1_headline 得分对账失败 {_e1}，回退模板标题。")
+            out["sec1_headline"] = fallback.get("sec1_headline")
+            _reasons["sec1_headline"] = (
+                f"标题得分对账校验回退（{'；'.join(_e1[:2])}）")
     # 球队归属对账：sec2/标题/总结写反球队整字段回退模板
     for _key in ("sec2_paras", "sec2_headline", "sec1_headline",
                  "sec1_intro", "summary"):
@@ -7498,6 +7617,16 @@ def llm_narrative(report_date, data, fallback):
         out["sec6_bullets"] = [scrub_display_sources(b)
                                for b in out["sec6_bullets"]]
         out["sec6_para"] = " ".join(out["sec6_bullets"])
+    # sec6 标题与正文首条对齐（2026-12-30 标题写活塞/奇才，正文首条
+    # 却是火箭客场挑战勇士）：从最终 sec6_bullets 首条动态生成焦点战标题
+    if out.get("sec6_bullets"):
+        _pair = _focus_pair_from_bullet(out["sec6_bullets"][0])
+        if _pair:
+            _new6 = f"{_rel_tag}焦点战：{_pair[0]}VS{_pair[1]}"
+            if out.get("sec6_headline") != _new6:
+                log(f"警告：LLM sec6_headline 与首条焦点战不一致，改为「{_new6}」。")
+                out["sec6_headline"] = _new6
+                _reasons["sec6_headline"] = "sec6标题按首条焦点战动态生成"
     # sec4 分组归位/来源标注/英文原因中文化（normalize 内处理
     # COACH'S DECISION 等），之后再做英文校验
     if chinese_has_news(data) and out.get("sec4_paras"):
@@ -7611,6 +7740,18 @@ def llm_narrative(report_date, data, fallback):
         if len(out["sec3_items"]) < before:
             log(f"警告：LLM sec3 剔除 {before - len(out['sec3_items'])} 条"
                 "战报式/英文标题/缺来源/汇总帖条目。")
+        # 交易传闻误挂里程碑标签纠正（2026-12-30「里程碑（传闻）：
+        # 勇士与奇才达成重磅交易…（待官宣）」，标签与事件矛盾）
+        _fixed3 = []
+        for _it in out["sec3_items"]:
+            _head_part = re.split(r"[：:]", _it, maxsplit=1)[0]
+            if ("里程碑" in _head_part and ("传闻" in _head_part or re.search(
+                    r"待官宣|尚未官宣", _it))
+                    and re.search(r"交易|送往|换来|换回|送至", _it)):
+                _it = _it.replace("里程碑", "交易动态", 1)
+                log("警告：LLM sec3 交易传闻误挂里程碑，改标交易动态。")
+            _fixed3.append(_it)
+        out["sec3_items"] = _fixed3
         # 剔除后或条数太少时，用模板中文条目补位（中文源优先已在
         # 模板排序里体现），宁可少放也不把英文原文塞进日报
         fallback_items = [i for i in (fallback.get("sec3_items") or [])
@@ -7726,6 +7867,43 @@ def llm_narrative(report_date, data, fallback):
         if not _ok:
             out["sec6_para"] = fallback.get("sec6_para")
             _validation_removed += 1
+    # 终检兜底：通用词/英文标题（所有校验完成后仍通用则回退模板）
+    for _key in ("sec1_headline", "sec2_headline", "sec3_headline",
+                 "sec4_headline", "sec6_headline"):
+        if out.get(_key) and (is_generic_headline(out[_key])
+                              or english_heavy(out[_key])):
+            _alt = fallback.get(_key)
+            if (_alt and _alt != out[_key]
+                    and not is_generic_headline(_alt)
+                    and not english_heavy(_alt)):
+                log(f"警告：终检 {_key} 是通用词/英文标题「{out[_key]}」，"
+                    "回退模板标题。")
+                out[_key] = _alt
+                _reasons[_key] = "标题通用词/英文终检回退"
+    # sec4 标题不得抢 06 的赛程/焦点战内容（2026-12-30 04 标题写
+    # 「杨瀚森未出场，明日焦点战：活塞VS鹈鹕，奇才VS猛龙」）
+    if out.get("sec4_headline") and re.search(
+            r"焦点战|明日赛程|明日预告|VS|vs\.", out["sec4_headline"]):
+        _alt = fallback.get("sec4_headline")
+        if _alt and _alt != out["sec4_headline"]:
+            log(f"警告：LLM sec4_headline 混入06赛程/焦点战内容，回退模板标题。")
+            out["sec4_headline"] = _alt
+            _reasons["sec4_headline"] = "sec4标题混入06焦点战内容校验回退"
+    # 跨板块标题撞车去重（2026-12-30 04 与 05 标题几乎完全重复）
+    _head_keys = ("sec1_headline", "sec2_headline", "sec3_headline",
+                  "sec4_headline", "sec6_headline")
+    for _key in _head_keys:
+        _v = out.get(_key)
+        if not _v or _v == fallback.get(_key):
+            continue
+        for _other in _head_keys:
+            if _other == _key or not out.get(_other):
+                continue
+            if _headline_similarity(_v, out[_other]) >= 0.72:
+                log(f"警告：LLM {_key} 与 {_other} 标题撞车，回退模板标题。")
+                out[_key] = fallback.get(_key)
+                _reasons[_key] = f"跨板块标题撞车校验回退（与{_other}重复）"
+                break
     # 逐字段来源记录（审计15）
     out["provenance"] = {}
     for _key in ("summary", "sec1_headline", "sec1_intro", "sec2_headline",
