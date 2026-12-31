@@ -183,7 +183,9 @@ def test_source_lines_loomy_only():
     nar = nd.template_narrative(NOW.date(), data)
     html = nd.build_html(NOW.date(), data, nar)
     body = html.split("<!--")[0]
-    for expect in ("ESPN · 新浪体育 · 虎扑 · 直播吧（1场客主与比分交叉核对）",
+    # 2026-12-31 L：01 卡来源行按实际参与比分互校的中文源写，
+    # 本用例无中文源投票，不再静态冒写新浪/虎扑/直播吧
+    for expect in ("ESPN（1场赛果，中文源本期未参与比分互校）",
                    "ESPN球员数据 · 虎扑 · 直播吧赛后报道",
                    "信息来源：ESPN"):  # 12-29页脚诚实化按实际贡献
         assert expect in body, expect
