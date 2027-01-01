@@ -9202,6 +9202,64 @@ def _llm_call_chain(base_url, api_key, prompt, models=None):
     return None, "；".join(fails), ""
 
 
+# 最后一级备用写手（2027-01-01 老梦：「就按你说的办」）：智谱免费模型链
+# 全部失败后，若配置了 env VLLM_SR_API_KEY，再调一次 System Duo 免费接口
+# （vLLM Semantic Router，OpenAI 兼容，model=vllm-sr/auto，路由到开源模型）。
+# 只写不抓；输入只有公开赛果/新闻数据。条款：仅研究评估、请求会被记录。
+# 未配置该 key 时行为与之前完全一致。只尝试一次，429/超时等直接回退模板。
+VLLM_SR_BASE_URL = "https://app.vllm-sr.ai/v1"
+VLLM_SR_MODEL = "vllm-sr/auto"
+
+
+def _vllm_sr_backup_call(prompt):
+    """返回 (parsed|None, 失败原因, 实际模型标识)。不记录 key。"""
+    key = os.environ.get("VLLM_SR_API_KEY", "").strip()
+    if not key:
+        return None, "", ""
+    if not budget_ok(60, "LLM备用(System Duo)"):
+        note_source("LLM备用System Duo", "时间预算不足跳过")
+        return None, "vllm-sr/auto:时间预算不足", ""
+    body = {"model": VLLM_SR_MODEL, "temperature": 0.4, "max_tokens": 8192,
+            "messages": [{"role": "user", "content": prompt}]}
+    try:
+        resp = requests.post(
+            f"{VLLM_SR_BASE_URL}/chat/completions",
+            headers={"Authorization": f"Bearer {key}",
+                     "Content-Type": "application/json"},
+            json=body, timeout=_capped_timeout(90))
+        _code = getattr(resp, "status_code", 200)
+        _code = _code if isinstance(_code, int) else 200
+        _txt = str(getattr(resp, "text", "") or "")[:300].replace(key, "***")
+        if _code == 429:
+            raise RuntimeError(f"限流HTTP429:{_txt[:80]}")
+        if _code >= 400:
+            raise RuntimeError(f"HTTP{_code}:{_txt[:80]}")
+        j = resp.json()
+        _hdrs = getattr(resp, "headers", None) or {}
+        try:
+            backend = (_hdrs.get("x-vsr-selected-model") or "").strip()
+        except Exception:  # noqa: BLE001
+            backend = ""
+        backend = backend or str(j.get("model") or "").strip()
+        msg = j["choices"][0]["message"]
+        content = msg.get("content") or ""  # 忽略 reasoning
+        if not content.strip():
+            raise ValueError("正文为空")
+        parsed = _llm_parse_json(content)
+        if not isinstance(parsed, dict):
+            raise ValueError("返回非JSON对象")
+        tag = VLLM_SR_MODEL + (f"→{backend}" if backend and
+                               backend != VLLM_SR_MODEL else "")
+        note_source("LLM备用System Duo", f"{tag}:成功")
+        log(f"LLM 备用 System Duo 已生成（实际模型 {backend or '未回报'}）")
+        return parsed, "", tag
+    except Exception as e:  # noqa: BLE001
+        err = f"{type(e).__name__}: {e}"[:120].replace(key, "***")
+        log(f"LLM 备用 System Duo 失败: {err}")
+        note_source("LLM备用System Duo", f"失败:{err}")
+        return None, f"vllm-sr/auto:{err}", ""
+
+
 def llm_narrative(report_date, data, fallback):
     """可选 LLM 叙述：配置了 LLM_API_KEY 才调用，失败回退模板。
 
@@ -9213,7 +9271,8 @@ def llm_narrative(report_date, data, fallback):
         out = dict(fallback)
         out["source"] = "template（时间预算不足跳过LLM）"
         return out
-    if not api_key:
+    _has_backup = bool(os.environ.get("VLLM_SR_API_KEY", "").strip())
+    if not api_key and not _has_backup:
         log("未配置 LLM_API_KEY，使用模板叙述。")
         note_source("LLM叙述", "未配置LLM_API_KEY，走模板")
         out = dict(fallback); out["source"] = "template（未配置LLM_API_KEY）"
@@ -9387,7 +9446,18 @@ def llm_narrative(report_date, data, fallback):
         "sec6_bullets（字符串数组）。\n"
         + json.dumps(payload_data, ensure_ascii=False)
     )
-    parsed, last_err, model = _llm_call_chain(base_url, api_key, prompt)
+    if api_key:
+        parsed, last_err, model = _llm_call_chain(base_url, api_key, prompt)
+    else:
+        parsed, last_err, model = None, "未配置LLM_API_KEY", ""
+    if parsed is None and _has_backup:
+        _bp, _berr, _bmodel = _vllm_sr_backup_call(prompt)
+        if _bp is not None:
+            log(f"智谱模型链失败（{last_err[:120]}），改用备用 {_bmodel}")
+            parsed, model = _bp, _bmodel
+        else:
+            # 备用失败原因放前面：回退原因截断 200 字时不被智谱长报错挤掉
+            last_err = "；".join(x for x in (_berr, f"智谱链：{last_err}") if x)
     if parsed is None:
         reason = f"{last_err}"[:200]
         log(f"LLM 叙述模型链全部失败，回退模板叙述，原因: {reason}")
