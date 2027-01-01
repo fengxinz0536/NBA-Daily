@@ -181,11 +181,16 @@ class TestTemplateNarrative(unittest.TestCase):
         nar = nd.template_narrative(date(2026, 12, 21), self.make_data())
         # 2027-01-01 老梦：01 赛果板块不加标题
         self.assertEqual(nar["sec1_headline"], "")
-        self.assertIn("同砍35分", nar["sec2_headline"])
+        # 2027-01-01 16:48 老梦：前四个板块都不需要主标题，事实留在正文
+        for k in ("sec2_headline", "sec3_headline", "sec4_headline"):
+            self.assertEqual(nar[k], "", k)
+        self.assertIn("35分", "".join(nar["sec2_paras"]))
         self.assertLessEqual("".join(nar["sec2_paras"]).count("同样抢眼"), 1)  # 只作输方转折一次
-        self.assertIn("杨瀚森待命", nar["sec4_headline"])
-        self.assertIn("黄秋实30+10", nar["sec4_headline"])
         joined4 = "\n".join(nar["sec4_paras"])
+        self.assertIn("杨瀚森", joined4)
+        self.assertIn("待命", joined4)
+        self.assertIn("黄秋实", joined4)
+        self.assertIn("30", joined4)
         self.assertIn("【海外联赛】", joined4)
         self.assertIn("【NCAA · 校园与青年赛场】", joined4)
         self.assertIn("下一场", joined4)

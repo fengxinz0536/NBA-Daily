@@ -7592,6 +7592,55 @@ def story_game_note(g, highlights, standings, mode="normal"):
     return note + "。" if note else ""
 
 
+# 前四板块不要主标题（老梦 2027-01-01 16:48：「前四个板块都不需要主标题」；
+# 16:32 先定「第一个板块不要加标题」）：有比赛日 01 赛果/02 球星/03 资讯/
+# 04 中国球员一律不出板块级主标题。03 逐条「小标题：内容」是条目格式，保留；
+# 05/06 与休战日四板块不变。
+GAMEDAY_NO_HEADLINE_KEYS = ("sec1_headline", "sec2_headline",
+                            "sec3_headline", "sec4_headline")
+
+
+def sec4_headline_facts_into_body(head, paras):
+    """04 去标题前把标题里独有的事实（发展联盟数据/下放/召回/未出场/
+    其他球员数据）挪进正文，保证去掉标题不丢信息。"""
+    head = (head or "").strip()
+    if not head or not paras:
+        return paras
+    body = "".join(paras)
+    missing = []
+    for m in re.finditer(r"(\d+)分(\d+)板", head):
+        if not (m.group(1) + "分" in body
+                and re.search(m.group(2) + r"(?:个)?(?:篮板|板)", body)):
+            missing.append(m.group(0))
+    for m in re.finditer(r"([\u4e00-\u9fa5·]{2,8}?)(\d+)\+(\d+)", head):
+        if m.group(1) not in body or m.group(2) not in body:
+            missing.append(m.group(0))
+    for kw in ("召回", "下放", "未出场", "复出临近"):
+        if kw in head and kw not in body:
+            missing.append(kw)
+    if not missing:
+        return paras
+    paras = list(paras)
+    idx = next((i for i, x in enumerate(paras) if "杨瀚森" in x), 0)
+    m = re.match(r"(【[^】]+】\s*)(.*)", paras[idx], re.DOTALL)
+    prefix, text = (m.group(1), m.group(2)) if m else ("", paras[idx])
+    paras[idx] = f"{prefix}{head.rstrip('。')}。{text}"
+    note_source("04标题事实并入正文", "、".join(missing)[:24])
+    return paras
+
+
+def strip_gameday_headlines(nar, finals, parsed=None):
+    """有比赛日清空 01–04 主标题；模型写了记诊断。"""
+    if not finals:
+        return nar
+    for _i, _k in enumerate(GAMEDAY_NO_HEADLINE_KEYS, 1):
+        _v = (parsed or {}).get(_k)
+        if isinstance(_v, str) and _v.strip():
+            note_source(f"0{_i}标题丢弃", _v.strip()[:20])
+        nar[_k] = ""
+    return nar
+
+
 def story_sec1_headline(highlights):
     """01 标题按当晚最大看点（loomy「东契奇40分湖人胜，詹姆斯最老三双」）：
     取优先级最高的两个不同场次/不同类型的球员看点。"""
@@ -8714,6 +8763,10 @@ def template_narrative(report_date, data):
     # 板块只留签名、逐场比分与各队得分王注记
     if finals:
         sec1_head = ""
+        # 前四板块都不要主标题（2027-01-01 16:48）；04 标题事实先并入正文
+        if sec4_paras:
+            sec4_paras = sec4_headline_facts_into_body(sec4_head, sec4_paras)
+        sec2_head = sec3_head = sec4_head = ""
     return {
         "summary": summary,
         "sec1_headline": sec1_head, "sec1_intro": sec1_intro,
@@ -9701,9 +9754,10 @@ def llm_narrative(report_date, data, fallback):
             "替补合砍、篮板王都可带。sec3 优先事件进展（昨日大事"
             "今日新进展带本人回应）、纪录类、伤退与明日焦点关联。"
             "sec6 跳过休赛日时标题写清休战日期与下一比赛日。"
-            "写空砍/独木难支、严禁写率队取胜。01 赛果板块不要任何标题"
-        "（老梦：第一个板块不要加标题），sec1_headline 一律返回空字符串"
-        "\"\"。sec2 只写亮眼数据（老梦：球星表现不用拿全部数据"
+            "写空砍/独木难支、严禁写率队取胜。有比赛日 01 赛果/02 球星/03 资讯/04 中国球员都不要板块主标题"
+        "（老梦：前四个板块都不需要主标题），sec1_headline/sec2_headline/"
+        "sec3_headline/sec4_headline 一律返回空字符串\"\"，事实全部写进正文；"
+        "03 逐条 subhead 照常写。sec2 只写亮眼数据（老梦：球星表现不用拿全部数据"
         "列流水账，只体现亮眼数据即可）：每人得分+一两项真正亮眼的（三双、"
         "上双篮板/助攻、4+盖帽/抢断、三分全中、0失误大号助攻），严禁列 "
         "3抢断/2篮板/1助攻 之类整行；story_highlights 里的球员（纪录/绝杀/"
@@ -9720,8 +9774,8 @@ def llm_narrative(report_date, data, fallback):
         "英文翻译改写，不编造标题外细节；sec4 绝不放全联盟伤病名单。"
         "yang_gleague 非空时，杨瀚森段第一句必须写他的发展联盟比赛（球队、比分、"
         "首发/替补、出场分钟、投篮命中、得分篮板盖帽等，数字只用 yang_gleague），"
-        "再写召回/当晚NBA是否出场；sec4_headline 必须体现发展联盟表现（可参照 "
-        "yang_sec4_headline_hint），严禁只写「未出场」了事；chinese_players 的 headline "
+        "再写召回/当晚NBA是否出场；正文必须体现发展联盟表现（sec4_headline 返回空），"
+        "严禁只写「未出场」了事；chinese_players 的 headline "
         "为空表示原标题是标题党，只能依据 summary_cn/facts 写，严禁写问句感叹句。"
         "②games_count 为 0 是全联盟休战日：版面只出四板块（01联盟资讯sec3/02中国球员sec4/03热评sec5/04预告sec6），sec1/sec2不展示，summary写全联盟休战，sec3六条大事、sec5选明日焦点/阵容话题双条、sec6主题条带战绩场均。"
         "③sec3_items 必须按 sec3_candidates 逐条返回对象数组 "
@@ -9730,7 +9784,7 @@ def llm_narrative(report_date, data, fallback):
         "（代码拼接）；headline 为中文时换句式改写不抄标题，为英文时翻译"
         "改写；body 数字只能来自该条 headline/description/facts_cn；"
         "名记确认的条目 body 写明「Shams确认」式来源但不要写成官宣。"
-        "④板块标题编辑化（人物+事件），严禁「今日赛况/球星动态/交易传闻/"
+        "④休战日板块标题与 sec6_headline 编辑化（人物+事件），严禁「今日赛况/球星动态/交易传闻/"
         "伤病情况/明日赛程」等通用词；sec1 可用 finals.story 与球队篮板"
         "写逆转/碾压故事，只写数据能证明的。"
         "⑤sec2 一整段密排：先胜方球星、再「遗憾的一方同样抢眼」转折，"
@@ -9787,6 +9841,9 @@ def llm_narrative(report_date, data, fallback):
         val = parsed.get(key)
         if isinstance(val, list) and val and all(isinstance(x, str) and x.strip() for x in val):
             out[key] = [x.strip() for x in val]
+    # 前四板块不要主标题：模型写了也丢弃（记诊断），下游校验不再围绕标题
+    if data.get("finals"):
+        strip_gameday_headlines(out, data["finals"], parsed)
     # game_notes 始终用模板版：2026-12-19 实测 LLM 多次把胜负/主客写反，
     # 单场点评是纯数据叙述，模板版准确且不输文采，不冒这个险。
     # sec4 校验：有杨瀚森消息时正文必须提到他，否则（LLM 塞了伤病名单等）回退模板
@@ -10469,6 +10526,10 @@ def llm_narrative(report_date, data, fallback):
             out["sec4_paras"] = _paras
             _reasons["sec4_paras"] = "sec4补写召回当天出场情况"
             note_source("04召回当天补写", _rg)
+    if data.get("finals"):
+        for _k in GAMEDAY_NO_HEADLINE_KEYS:
+            out[_k] = ""
+            _reasons[_k] = "前四板块不要主标题（老梦2027-01-01）"
     # 逐字段来源记录（审计15）
     out["provenance"] = {}
     for _key in ("summary", "sec1_headline", "sec1_intro", "sec2_headline",
@@ -10803,7 +10864,8 @@ def build_html(report_date, data, nar):
         parts.append(card(next_num(), tag1, body))
 
         # 球星表现/动态（蓝签）：标题 + 叙述段落
-        body = f'<div class="c-title">{esc(nar["sec2_headline"])}</div>'
+        body = (f'<div class="c-title">{esc(nar["sec2_headline"])}</div>'
+                if nar.get("sec2_headline") else "")
         for para in nar["sec2_paras"]:
             body += f'<div class="c-body">{esc(para)}</div>'
         body += ('<div class="c-divider"></div>'
@@ -10826,7 +10888,8 @@ def build_html(report_date, data, nar):
         parts.append(card(next_num(), sec2_tag, body, blue=True))
 
     # 联盟资讯（红签）：标题 + 红点列表，官宣/传闻/伤病/球星/话题加粗前缀
-    body = f'<div class="c-title">{esc(nar["sec3_headline"])}</div><ul class="c-list">'
+    body = ((f'<div class="c-title">{esc(nar["sec3_headline"])}</div>'
+             if nar.get("sec3_headline") else "") + '<ul class="c-list">')
     for item in nar["sec3_items"]:
         # 只展示「小标题：内容」，分类标签不渲染（老梦要求去啰嗦）；
         # 旧 [标签] 前缀若残留也剥掉
@@ -10855,7 +10918,8 @@ def build_html(report_date, data, nar):
 
     # 中国球员（蓝签）：无消息整块省略（不硬加），有消息才出现
     if nar.get("sec4_paras"):
-        body = f'<div class="c-title">{esc(nar["sec4_headline"])}</div>'
+        body = (f'<div class="c-title">{esc(nar["sec4_headline"])}</div>'
+                if nar.get("sec4_headline") else "")
         # 子标题按联赛分组渲染（红色 c-sub）：NBA / WNBA·海外女篮 /
         # NCAA · 校园与青年赛场，段落【分组】前缀决定归组
         current_group = None
@@ -11032,16 +11096,16 @@ def build_text(report_date, data, nar, link):
         if data.get("ranking_movement"):
             lines.append(data["ranking_movement"])
         head("球星表现 · 今日群星")
-        lines.append(nar["sec2_headline"])
+        lines += [x for x in (nar.get("sec2_headline"),) if x]
         lines += nar["sec2_paras"]
         for i, s in enumerate(data["scorers"], 1):
             lines.append(f"{i}. {s['name']}（{s['team']}）{stat_line_cn(s)}｜{s['game']}")
     head("联盟资讯 · 场外速览")
-    lines.append(nar["sec3_headline"])
+    lines += [x for x in (nar.get("sec3_headline"),) if x]
     lines += [f"- {item}" for item in nar["sec3_items"]]
     if nar.get("sec4_paras"):  # 无中国球员消息时整块省略
         head("中国球员 · 追踪")
-        lines.append(nar["sec4_headline"])
+        lines += [x for x in (nar.get("sec4_headline"),) if x]
         current_group = None
         for para in nar["sec4_paras"]:
             m = re.match(r"【([^】]+)】\s*(.*)", para, re.DOTALL)

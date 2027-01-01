@@ -267,7 +267,8 @@ def test_llm_prompt_does_not_ask_for_sec1_title():
     import inspect
     src = inspect.getsource(nd)
     assert "sec1_headline 单点抓人" not in src
-    assert "sec1_headline 一律返回空字符串" in src
+    assert "sec1_headline/sec2_headline/" in src
+    assert "sec3_headline/sec4_headline 一律返回空字符串" in src
 
 
 # ---------- 模型路径：01 标题丢弃 + 02 半成品补齐（不回退模板） ----------
