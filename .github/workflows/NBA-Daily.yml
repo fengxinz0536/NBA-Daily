@@ -62,8 +62,8 @@ jobs:
       - name: 生成战报（HTML + 长图 PNG，含图片30天清理）
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
-          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }
+          VLLM_SR_API_KEY: ${{ secrets.VLLM_SR_API_KEY }}
           NEWS_RSS_URLS: ${{ secrets.NEWS_RSS_URLS }}
           REPORT_DATE: ${{ inputs.date }}
         run: |
