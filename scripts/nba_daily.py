@@ -5819,7 +5819,7 @@ def second_quote_sentence(quotes, used_author, current_len=0,
         sent = ((f"同帖高亮跟帖里，{_author_cn(q['author'])}写道：“{text}”"
                  f"（来源：{q['source']}{lights}，真实抓取的公开引述）。")
                 if _same else
-                (f"另一边，{_author_cn(q['author'])}在{q['source']}写道："
+                (f"{_author_cn(q['author'])}写道："
                  f"“{text}”（来源：{q['source']}{lights}，真实抓取的公开引述）。"
                  f"{_ctx_s}"))
         if current_len + len(sent) > 300:
@@ -7545,18 +7545,17 @@ def story_game_note(g, highlights, standings, mode="normal"):
     st = g.get("story") or {}
     deficit = st.get("max_deficit_winner") or 0
     ot = bool(re.search(r"OT|加时", g.get("detail") or ""))
+    # 去 AI 味（老梦 2027-01-01 17:51 批准 qu-ai-wei 规则）：比分行已写明
+    # 分差，注记不再套「N分大胜/N分击退/N分险胜」；只留比分看不出的故事
+    # （大逆转、加时），连胜连败照留
     if any(x["kind"] == "绝杀" for x in player_hl):
         result = ""  # 绝杀句已含逆转与对手
     elif deficit >= 15:
         result = f"{winner['cn']}一度落后{deficit}分逆转{loser['cn']}"
-    elif diff <= 3:
-        result = f"{winner['cn']}{'加时' if ot else ''}{diff}分险胜{loser['cn']}"
-    elif diff >= 30:
-        result = f"{winner['cn']}{diff}分狂胜{loser['cn']}"
-    elif diff >= 15:
-        result = f"{winner['cn']}{diff}分大胜{loser['cn']}"
+    elif ot:
+        result = f"{winner['cn']}加时取胜"
     else:
-        result = f"{winner['cn']}{diff}分击退{loser['cn']}"
+        result = ""
     bits = []
     if player_hl:
         bits.append(player_hl[0]["text"])
@@ -7685,6 +7684,150 @@ def sec2_story_players(scorers, highlights, n_games):
     return [by_key[k] for k in order[:cap]]
 
 
+def _sec2_hl_tag(hl):
+    """02 球员看点短语（纪录/绝杀/复出），沿用旧模板口径。"""
+    if not hl:
+        return ""
+    if hl["kind"] == "纪录":
+        return "，" + hl["text"].split("，", 1)[-1]
+    if hl["kind"] == "绝杀":
+        _m = re.search(r"(终场前[\d.]+秒)?(三分)?(准)?绝杀", hl["text"])
+        return (f"，{(_m.group(1) or '')}命中{(_m.group(2) or '')}"
+                f"{(_m.group(3) or '')}绝杀") if _m else ""
+    if hl["kind"] == "复出":
+        return "，复出即有好表现"
+    return ""
+
+
+def _sec2_result_clause(team, g, k=0, short=False):
+    """02 把比分放进句意（不再每人挂「（A 1:2 B）」括号）：胜方写分差与
+    对手，负方写输给谁。数字全来自比分。"""
+    if not g:
+        return ""
+    a, h = g["away"], g["home"]
+    me = a if a.get("cn") == team else h if h.get("cn") == team else None
+    if me is None:
+        return ""
+    opp = h if me is a else a
+    diff = margin(g)
+    if me.get("winner") and diff and short:
+        return (f"{diff}分赢了{opp['cn']}", f"赢了{opp['cn']}{diff}分")[k % 2]
+    if me.get("winner") and diff:
+        forms = (f"{team}{diff}分赢{opp['cn']}",
+                 f"{team}赢了{opp['cn']}{diff}分",
+                 f"{team}{diff}分拿下{opp['cn']}")
+        return forms[k % len(forms)]
+    if opp.get("winner"):
+        return (f"{team}输给{opp['cn']}", f"{team}不敌{opp['cn']}")[k % 2]
+    return ""
+
+
+def natural_sec2_paragraph(rows, hl_by_player, finals, seen_games=None):
+    """02 模板正文（去 AI 味，老梦 2027-01-01 17:51 批准 qu-ai-wei 规则）：
+    不再用「另一边/再看/此外」串联、不再每句「X的Y拿下N分（比分）」；
+    同队同场合成一句，比分进句意且每场只交代一次，同分的纯得分球员
+    合写，句子长短交错。事实口径不变：只写亮眼数据、每人句内带队名。"""
+    by_line = {game_line(g): g for g in finals or []}
+    all_pts = [r.get("points") or 0 for r in player_lines(finals or []).values()]
+    day_max = max(all_pts) if all_pts else None
+    top_unique = day_max is not None and all_pts.count(day_max) == 1
+    groups = []
+    for r in rows:
+        key = (r.get("team"), r.get("game"))
+        for grp in groups:
+            if grp["key"] == key:
+                grp["rows"].append(r)
+                break
+        else:
+            groups.append({"key": key, "rows": [r]})
+
+    def _stat(r):
+        return standout_stats(r)
+
+    def _tag(r):
+        return _sec2_hl_tag(hl_by_player.get((r["name"], r.get("game"))))
+
+    def _won(team, game):
+        g = by_line.get(game)
+        if not g:
+            return None
+        me = g["away"] if g["away"].get("cn") == team else g["home"]
+        return bool(me.get("winner"))
+
+    def _plain(grp):
+        if len(grp["rows"]) != 1:
+            return False
+        r = grp["rows"][0]
+        return (_stat(r) == f"{r.get('points')}分" and not _tag(r)
+                and not (top_unique and r.get("points") == day_max)
+                and _won(r.get("team"), r.get("game")) is not False)
+
+    seen_games = set(seen_games or ())
+    sents, k, m = [], 0, 0
+    used = set()
+    for gi, grp in enumerate(groups):
+        if gi in used:
+            continue
+        team, game = grp["key"]
+        ps = grp["rows"]
+        # 同分纯得分球员合写：「掘金默里、老鹰沃克都是32分。」
+        if _plain(grp):
+            mate = next((j for j in range(gi + 1, len(groups))
+                         if j not in used and _plain(groups[j])
+                         and groups[j]["rows"][0].get("points")
+                         == ps[0].get("points")
+                         and groups[j]["key"][1] not in seen_games
+                         and game not in seen_games), None)
+            if mate is not None:
+                r2 = groups[mate]["rows"][0]
+                used.add(mate)
+                seen_games.update({game, r2.get("game")})
+                sents.append(f"{team}{ps[0]['name']}、{r2['team']}"
+                             f"{r2['name']}都是{ps[0]['points']}分")
+                continue
+        won = _won(team, game)
+        res = ""
+        if game and game not in seen_games:
+            res = _sec2_result_clause(team, by_line.get(game), k)
+            seen_games.add(game)
+        p1 = ps[0]
+        if len(ps) >= 2:
+            tail = ""
+            for j, r in enumerate(ps[1:]):
+                _v = ("补了" if j == 0 and (r.get("points") or 0) >= 20
+                      else "还有")
+                tail += f"，{r['name']}{_v}{_stat(r)}{_tag(r)}"
+            if won is False:
+                lead = res or f"{team}输了球"
+                sents.append(f"{lead}，{p1['name']}{_stat(p1)}{_tag(p1)}{tail}")
+            elif res and m % 2 == 0:
+                _short = _sec2_result_clause(team, by_line.get(game), m // 2,
+                                             short=True)
+                sents.append(f"{team}这边{p1['name']}{_stat(p1)}{_tag(p1)}"
+                             f"{tail}，{_short}")
+            elif res:
+                sents.append(f"{res}，{p1['name']}{_stat(p1)}{_tag(p1)}{tail}")
+            else:
+                sents.append(f"{team}这边{p1['name']}{_stat(p1)}{_tag(p1)}{tail}")
+            m += 1
+        elif won is False:
+            verb = "空砍" if (p1.get("points") or 0) >= 35 else (
+                "还是拿下" if not res else "拿下")
+            lead = res or f"{team}输了球"
+            sents.append(f"{lead}，{p1['name']}{verb}{_stat(p1)}{_tag(p1)}")
+        elif top_unique and p1.get("points") == day_max:
+            sents.append(f"{p1['name']}砍下当天最高的{_stat(p1)}{_tag(p1)}"
+                         + (f"，{res}" if res else f"，{team}拿下比赛"))
+        elif res and k % 2:
+            sents.append(f"{res}，{p1['name']}拿下{_stat(p1)}{_tag(p1)}")
+        elif res:
+            sents.append(f"{p1['name']}{_stat(p1)}{_tag(p1)}，{res}")
+        else:
+            sents.append(f"{team}{p1['name']}{_stat(p1)}{_tag(p1)}")
+        k += 1
+    return fix_verb_stack("。".join(sents) + "。") if sents else ""
+
+
 def story_sec2(scorers, highlights, finals):
     """02 模板（看点版）：每人只写亮眼数据 + 看点短语，一段密排。"""
     rows = sec2_story_players(scorers, highlights, len(finals or []))
@@ -7695,31 +7838,7 @@ def story_sec2(scorers, highlights, finals):
         k = (x["player"], x["game"])
         if x["player"] and k not in hl_by_player:
             hl_by_player[k] = x
-    winner_cns = {g["away"]["cn"] if g["away"].get("winner")
-                  else g["home"]["cn"] for g in finals or []}
-    seen_games, bits = set(), []
-    leads = ("", "另一边，", "", "再看，", "", "此外，", "", "")
-    for i, r in enumerate(rows):
-        hl = hl_by_player.get((r["name"], r.get("game")))
-        stat = standout_stats(r)
-        tag = ""
-        if hl and hl["kind"] == "纪录":
-            tag = "，" + hl["text"].split("，", 1)[-1]
-        elif hl and hl["kind"] == "绝杀":
-            _m = re.search(r"(终场前[\d.]+秒)?(三分)?(准)?绝杀", hl["text"])
-            tag = (f"，{(_m.group(1) or '')}命中{(_m.group(2) or '')}"
-                   f"{(_m.group(3) or '')}绝杀") if _m else ""
-        elif hl and hl["kind"] == "复出":
-            tag = "，复出即有好表现"
-        ctx = ""
-        if r.get("game") and r["game"] not in seen_games:
-            seen_games.add(r["game"])
-            ctx = f"（{r['game']}）"
-        verb = ("空砍" if r.get("team") not in winner_cns
-                and (r.get("points") or 0) >= 35 else "拿下")
-        bits.append(f"{leads[i % len(leads)]}{r['team']}的{r['name']}"
-                    f"{verb}{stat}{tag}{ctx}")
-    para = fix_verb_stack("；".join(bits) + "。")
+    para = natural_sec2_paragraph(rows, hl_by_player, finals)
     forty = [r for r in rows if (r.get("points") or 0) >= 40]
     triples = [r for r in rows if r.get("triple_double")]
     head_bits = []
@@ -8210,8 +8329,7 @@ def template_narrative(report_date, data):
             if i == 0 and sc["name"] == top["name"]:
                 return (f"当晚最高分属于{sc['team']}的{sc['name']}，"
                         f"{_fg}{verbs[0]}{line}{tag}{ctx}")
-            _lead = ("", "另一边，", "紧随其后，", "", "再看，", "",
-                     "", "此外，", "", "")[i % 10]
+            _lead = ""  # 去 AI 味（2027-01-01）：不再用连接词串句
             _verb = ("空砍" if sc["team"] not in winner_cns
                      and sc["points"] >= 35 else verbs[i % len(verbs)])
             return (f"{_lead}{sc['team']}的{sc['name']}"
@@ -8458,12 +8576,14 @@ def template_narrative(report_date, data):
                              data.get("scorers") or [],
                              real_quote.get("thread", ""))
         if bg:
-            lights = (f"，这条评论拿到{real_quote['lights']}亮"
+            # 05 引语格式精简（去 AI 味，2027-01-01 17:51）：来源只写一次，
+            # 不再「X在Y留下这句点评，这条评论拿到N亮」
+            lights = (f"，{real_quote['lights']}亮"
                       + (f"{real_quote['replies']}回复"
                          if real_quote.get("replies") else "")
                       if real_quote.get("lights") else "")
-            sec5_para = (f"{bg}。{_author_cn(real_quote['author'])}在"
-                         f"{real_quote['source']}留下这句点评{lights}"
+            sec5_para = (f"{bg}。评论来自{_author_cn(real_quote['author'])}"
+                         f"{lights}"
                          f"（来源：{real_quote['source']}，真实抓取的公开引述）。")
         elif real_quote.get("thread"):
             sec5_para = (f"这条评论出自{real_quote['source']}热帖"
@@ -9438,17 +9558,17 @@ def sec2_fill_missing(paras, scorers, finals):
             need -= 1
     if not missing:
         return paras
-    winner_cns = {g["away"]["cn"] if g["away"].get("winner")
-                  else g["home"]["cn"] for g in finals or []}
-    bits = []
-    for r in missing:
-        verb = ("空砍" if r.get("team") not in winner_cns
-                and (r.get("points") or 0) >= 35 else "拿下")
-        ctx = (f"（{r['game']}）" if r.get("game") and r["game"] not in text
-               else "")
-        text += ctx
-        bits.append(f"{r['team']}的{r['name']}{verb}{standout_stats(r)}{ctx}")
-    paras[-1] = paras[-1].rstrip("。") + "；此外，" + "；".join(bits) + "。"
+    # 去 AI 味（2027-01-01 17:51）：补句不再「；此外，X的Y拿下N分」，
+    # 用与模板同一套自然句；模型已交代过比分的场次不再重复
+    seen = set()
+    for g in finals or []:
+        gl = game_line(g)
+        if gl in text or (g["away"]["cn"] in text and g["home"]["cn"] in text):
+            seen.add(gl)
+    extra = natural_sec2_paragraph(missing, {}, finals, seen_games=seen)
+    if not extra:
+        return paras
+    paras[-1] = paras[-1].rstrip("。；，") + "。" + extra
     return paras
 
 
@@ -9624,6 +9744,159 @@ def _vllm_sr_backup_call(prompt):
         return None, f"vllm-sr/auto:{err}", ""
 
 
+# 去 AI 味写作规则（老梦 2027-01-01 17:51「把这套规则写进日报」，提炼自
+# qu-ai-wei 去 AI 味技能并适配体育日报）。事实规则优先：以上所有数据/
+# 校验规则不变，这里只管怎么写。
+AI_FLAVOR_PROMPT_RULES = (
+    "⑨写法（去AI味，优先级低于以上所有事实规则）：像懂球的编辑写给球迷，"
+    "不像机器填表。不用「另一边/再看/此外/与此同时/值得一提的是/紧随其后/"
+    "不仅如此/总的来说」这类连接词串句子；不要每句都套同一句式（如「X队的Y"
+    "拿下N分（比分）」连排），同队球员合成一句，比分写进句意、每场只交代"
+    "一次；句子有长有短；不照搬标题原文，不写感叹句、问句和「媒体人：/"
+    "记者：」式标题腔；不编造因果、情绪、场面细节；数字、引语、人名队名"
+    "一字不改；不写「这场比赛充分展现了」「总之」之类空洞总结句。"
+)
+
+# 去 AI 味确定性检测（模型稿专用）：只删连接词/空洞总结句/感叹号，
+# 不动数字、人名和引号里的原话；问句、标题腔、连排同句式只能回退。
+_AIF_CONNECTORS = ("与此同时", "值得一提的是", "不仅如此", "除此之外",
+                   "紧随其后", "总的来说", "总而言之", "综上所述", "不得不说",
+                   "另一边", "再看", "此外", "另外", "可以说")
+_AIF_CONN_RE = re.compile(
+    r"(^|[。；！？\n])\s*(?:" + "|".join(_AIF_CONNECTORS) + r")[，,]\s*")
+_AIF_SUMMARY_RE = re.compile(r"^\s*(?:总的来说|总而言之|综上所述|总之)[，,]")
+_AIF_SAME_RE = re.compile(
+    r"^\s*[\u4e00-\u9fa5]{2,5}的[\u4e00-\u9fa5·]{2,10}?"
+    r"(?:拿下|砍下|贡献|轰下|交出|揽下|打出|送上|空砍|得到)")
+_AIF_PAREN_SCORE_RE = re.compile(r"（[^（）]{1,8}\s*\d+:\d+\s*[^（）]{1,8}）\s*$")
+_AIF_TITLEBAIT_RE = re.compile(r"(?:媒体人|记者|美媒|名记|知情人士)[：:]")
+_AIF_QUOTE_RE = re.compile(r"(“[^”]*”|「[^」]*」|\"[^\"]*\"|《[^》]*》)")
+
+
+def _aif_split_quotes(text):
+    """按引号切段：偶数下标是正文（可处理），奇数下标是引号原话（不动）。"""
+    return _AIF_QUOTE_RE.split(text or "")
+
+
+def ai_flavor_issues(text):
+    """AI 味检测：连接词个数、连排同句式最长串、问句/标题腔（引号外）。"""
+    parts = _aif_split_quotes(text)
+    outside = "".join(parts[0::2])
+    conn = len(_AIF_CONN_RE.findall(outside))
+    clauses = [c for c in re.split(r"[。；\n]", outside) if c.strip()]
+    run = best = 0
+    prun = pbest = 0
+    for c in clauses:
+        run = run + 1 if _AIF_SAME_RE.search(c) else 0
+        best = max(best, run)
+        prun = prun + 1 if _AIF_PAREN_SCORE_RE.search(c) else 0
+        pbest = max(pbest, prun)
+    bait = []
+    if "？" in outside or "?" in outside:
+        bait.append("问句")
+    if _AIF_TITLEBAIT_RE.search(outside):
+        bait.append("标题腔")
+    if "！" in outside or "!" in outside:
+        bait.append("感叹号")
+    summ = sum(1 for sent in re.split(r"(?<=。)", outside)
+               if _AIF_SUMMARY_RE.search(sent))
+    return {"connectors": conn, "same_run": max(best, pbest),
+            "titlebait": bait, "summary": summ}
+
+
+def ai_flavor_clean(text, excl="。"):
+    """安全清洗：删句首连接词、无数字的空洞总结句、把引号外「！」改句号。
+    返回 (新文本, 改动说明列表)。数字/人名/引号原话不动。"""
+    if not isinstance(text, str) or not text:
+        return text, []
+    parts = _aif_split_quotes(text)
+    changes = []
+    for i in range(0, len(parts), 2):
+        seg = parts[i]
+        if "！" in seg or "!" in seg:
+            seg = re.sub(r"[！!]+(?=\s*$)", "。", seg)
+            seg = re.sub(r"[！!]+", excl, seg)
+            changes.append("感叹号改平叙")
+        sents = re.split(r"(?<=。)", seg)
+        kept = []
+        for sent in sents:
+            if _AIF_SUMMARY_RE.search(sent):
+                if re.search(r"\d", sent):
+                    kept.append(_AIF_SUMMARY_RE.sub("", sent))
+                    changes.append("删总结句首")
+                else:
+                    changes.append("删空洞总结句")
+                    continue
+            else:
+                kept.append(sent)
+        seg = "".join(kept)
+        n_conn = len(_AIF_CONN_RE.findall(seg))
+        if n_conn:
+            seg = _AIF_CONN_RE.sub(lambda m: m.group(1), seg)
+            changes.append(f"删连接词{n_conn}处")
+        parts[i] = seg
+    out = "".join(parts)
+    out = re.sub(r"，{2,}", "，", out).replace("，。", "。")
+    return out, changes
+
+
+def ai_flavor_severe(issues, key):
+    """清洗后仍严重：问句/标题腔（任何板块），或 02 连排同句式≥4。"""
+    if issues["titlebait"] and set(issues["titlebait"]) - {"感叹号"}:
+        return True
+    return key == "sec2_paras" and issues["same_run"] >= 4
+
+
+def apply_ai_flavor_gate(out, fallback, reasons=None):
+    """模型稿去 AI 味闸门：逐字段清洗并记诊断；严重时按现有机制回退模板
+    （模板本身不再套连接词）。03 条目只清洗不回退（03 有自己的选条回退）。
+    返回 {字段: 诊断说明}。"""
+    report = {}
+    reasons = reasons if reasons is not None else {}
+    for key in ("summary", "sec1_intro", "sec5_para", "sec6_para",
+                "sec2_paras", "sec4_paras", "sec6_bullets", "sec3_items"):
+        val = out.get(key)
+        if not val or val == fallback.get(key):
+            continue
+        is_list = isinstance(val, list)
+        items = val if is_list else [val]
+        new_items, notes = [], []
+        for x in items:
+            if isinstance(x, str):
+                y, ch = ai_flavor_clean(
+                    x, excl="，" if key == "sec3_items" else "。")
+                notes += ch
+                new_items.append(y)
+            else:
+                new_items.append(x)
+        joined = "。".join(x for x in new_items if isinstance(x, str))
+        iss = ai_flavor_issues(joined)
+        if key != "sec3_items" and ai_flavor_severe(iss, key) \
+                and fallback.get(key) and fallback.get(key) != val:
+            out[key] = fallback[key]
+            why = (f"连排同句式{iss['same_run']}句" if iss["same_run"] >= 4
+                   and key == "sec2_paras" else "/".join(iss["titlebait"]))
+            reasons[key] = f"去AI味检查回退（{why}）"
+            report[key] = f"回退模板（{why}）"
+            if key == "sec6_bullets" and out[key]:
+                out["sec6_para"] = " ".join(out[key])
+            continue
+        if notes:
+            out[key] = new_items if is_list else new_items[0]
+            _uniq = []
+            for n_ in notes:
+                if n_ not in _uniq:
+                    _uniq.append(n_)
+            report[key] = "清洗：" + "、".join(_uniq)
+        leftover = [b for b in iss["titlebait"] if b != "感叹号"]
+        if leftover:
+            report[key] = (report.get(key, "") + "；" if report.get(key)
+                           else "") + "仍有" + "/".join(leftover)
+    for key, msg in report.items():
+        note_source("去AI味检查", f"{key}：{msg}")
+    return report
+
+
 def llm_narrative(report_date, data, fallback):
     """可选 LLM 叙述：配置了 LLM_API_KEY 才调用，失败回退模板。
 
@@ -9787,7 +10060,7 @@ def llm_narrative(report_date, data, fallback):
         "④休战日板块标题与 sec6_headline 编辑化（人物+事件），严禁「今日赛况/球星动态/交易传闻/"
         "伤病情况/明日赛程」等通用词；sec1 可用 finals.story 与球队篮板"
         "写逆转/碾压故事，只写数据能证明的。"
-        "⑤sec2 一整段密排：先胜方球星、再「遗憾的一方同样抢眼」转折，"
+        "⑤sec2 一整段密排：先胜方球星、再写输球一方的亮眼者（不要套固定转折语），"
         "数字只取 top_scorers（null 不写），triple_double 写三双；"
         "多人同最高分标题写「同砍X分」。人数弹性 4–8 人，看点优先，"
         "宁少勿凑；games_count≥9 时 sec1_intro 从简。"
@@ -9803,6 +10076,7 @@ def llm_narrative(report_date, data, fallback):
         "连胜数值、national_tv 为 true 写「全美直播」不带频道名、cn_tv 国内转播，cn_tv 为空严禁"
         "写国内转播）、连胜与止颓（对阵配对双边势头）、腾讯直播或二番战"
         "（upcoming 与 finals 对阵相同才写二番战附上一场比分）。"
+        + AI_FLAVOR_PROMPT_RULES +
         "只返回 JSON，不要解释，字段：summary, sec1_headline, sec1_intro, "
         "sec2_headline, sec2_paras（字符串数组）, sec3_headline, "
         "sec3_items（对象数组，见③）, sec4_headline, sec4_paras, "
@@ -10526,6 +10800,8 @@ def llm_narrative(report_date, data, fallback):
             out["sec4_paras"] = _paras
             _reasons["sec4_paras"] = "sec4补写召回当天出场情况"
             note_source("04召回当天补写", _rg)
+    # 去 AI 味检查（2027-01-01 17:51 老梦批准）：所有事实校验之后、出口前
+    out["ai_flavor"] = apply_ai_flavor_gate(out, fallback, _reasons)
     if data.get("finals"):
         for _k in GAMEDAY_NO_HEADLINE_KEYS:
             out[_k] = ""

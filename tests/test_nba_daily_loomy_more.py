@@ -44,7 +44,9 @@ def test_second_quote():
               {"quote": "关键时刻一个不进，太伤了", "author": "乙",
                "source": "微博", "lang": "zh"}]
     sent = nd.second_quote_sentence(quotes, "甲", 50)
-    assert "乙在微博写道" in sent and "真实抓取的公开引述" in sent
+    # 2027-01-01 去 AI 味：不再「另一边，乙在微博写道」，来源只在括号里写一次
+    assert "乙写道" in sent and "（来源：微博" in sent and "真实抓取的公开引述" in sent
+    assert "另一边" not in sent
     assert nd.second_quote_sentence(quotes[:1], "甲", 50) == ""
     assert nd.second_quote_sentence(quotes, "甲", 290) == ""
 

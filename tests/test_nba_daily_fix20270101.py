@@ -171,7 +171,9 @@ def test_partial_llm_sec2_merged_not_dropped():
     merged = nd.sec2_fill_missing(paras, sc, fin)
     assert nd.sec2_completeness_errors("米切尔42分领衔", merged, sc, fin) == []
     text = "".join(merged)
-    assert "湖人的里夫斯拿下33分" in text and "掘金的默里拿下32分" in text
+    # 2027-01-01 17:51 去 AI 味：补句改自然句（不再「；此外，X的Y拿下N分」）
+    assert "里夫斯33分" in text and "默里拿下32分" in text
+    assert "此外" not in text
     assert text.count("（尼克斯 102:121 太阳）") <= 1  # 同场背景只交代一次
     assert "3抢断" not in text  # 只写亮眼数据
 
