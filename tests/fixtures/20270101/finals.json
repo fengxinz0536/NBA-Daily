@@ -1,0 +1,3092 @@
+[
+{
+"away": {
+"abbr": "SA",
+"cn": "马刺",
+"score": "115",
+"record": "30-6",
+"winner": true,
+"leaders": [
+{
+"name": "文班亚马",
+"points": 31
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "文班亚马",
+"value": 31,
+"display": "31"
+}
+],
+"rebounds": [
+{
+"name": "文班亚马",
+"value": 13,
+"display": "13"
+}
+],
+"assists": [
+{
+"name": "卡斯尔",
+"value": 14,
+"display": "14"
+}
+]
+},
+"rating_lines": {
+"文班亚马": {
+"points": 31,
+"rebounds": 13,
+"blocks": 4
+}
+},
+"team_rebounds": 43,
+"bench_points": 23
+},
+"home": {
+"abbr": "CHA",
+"cn": "黄蜂",
+"score": "93",
+"record": "14-19",
+"winner": false,
+"leaders": [
+{
+"name": "格雷森·艾伦",
+"points": 18
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "格雷森·艾伦",
+"value": 18,
+"display": "18"
+}
+],
+"rebounds": [
+{
+"name": "里德",
+"value": 7,
+"display": "7"
+}
+],
+"assists": [
+{
+"name": "里德",
+"value": 4,
+"display": "4"
+}
+]
+},
+"rating_lines": {
+"里德": {
+"points": 15,
+"rebounds": 7
+}
+},
+"team_rebounds": 36,
+"bench_points": 31
+},
+"event_id": "401910226",
+"detail": "Final",
+"date_utc": null,
+"story": {},
+"boxscore_lines": [
+{
+"name": "奇马帕格恩伊",
+"team": "马刺",
+"points": 11,
+"rebounds": 2,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "文班亚马",
+"team": "马刺",
+"points": 31,
+"rebounds": 13,
+"assists": 3,
+"blocks": 4,
+"steals": 1,
+"turnovers": 4,
+"shooting": "22投12中"
+},
+{
+"name": "瓦塞尔",
+"team": "马刺",
+"points": 16,
+"rebounds": 6,
+"assists": 2,
+"blocks": 0,
+"steals": 3,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "卡斯尔",
+"team": "马刺",
+"points": 28,
+"rebounds": 2,
+"assists": 14,
+"blocks": 0,
+"steals": 3,
+"turnovers": 1,
+"shooting": "16投7中、12罚10中"
+},
+{
+"name": "哈珀",
+"team": "马刺",
+"points": 6,
+"rebounds": 6,
+"assists": 7,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "哈里斯",
+"team": "马刺",
+"points": 13,
+"rebounds": 4,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "科比",
+"team": "马刺",
+"points": 0,
+"rebounds": 5,
+"assists": 1,
+"blocks": 0,
+"steals": 2,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "科内特",
+"team": "马刺",
+"points": 7,
+"rebounds": 3,
+"assists": 0,
+"blocks": 2,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "尔伊德",
+"team": "马刺",
+"points": 0,
+"rebounds": 1,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "吉勒斯普伊",
+"team": "马刺",
+"points": 3,
+"rebounds": 1,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "迪亚巴特",
+"team": "黄蜂",
+"points": 8,
+"rebounds": 6,
+"assists": 3,
+"blocks": 2,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "布兰登·米勒",
+"team": "黄蜂",
+"points": 14,
+"rebounds": 7,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "里德",
+"team": "黄蜂",
+"points": 15,
+"rebounds": 7,
+"assists": 4,
+"blocks": 1,
+"steals": 1,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "施罗德尔",
+"team": "黄蜂",
+"points": 7,
+"rebounds": 2,
+"assists": 3,
+"blocks": 0,
+"steals": 1,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "格雷森·艾伦",
+"team": "黄蜂",
+"points": 18,
+"rebounds": 0,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "奥恩伊勒",
+"team": "黄蜂",
+"points": 3,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "萨拉乌恩",
+"team": "黄蜂",
+"points": 6,
+"rebounds": 6,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "斯特伊恩巴奇",
+"team": "黄蜂",
+"points": 2,
+"rebounds": 1,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "卡尔克布雷内尔",
+"team": "黄蜂",
+"points": 0,
+"rebounds": 2,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "詹姆斯",
+"team": "黄蜂",
+"points": 6,
+"rebounds": 1,
+"assists": 0,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "李凯尔",
+"team": "黄蜂",
+"points": 14,
+"rebounds": 3,
+"assists": 4,
+"blocks": 0,
+"steals": 1,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "马克恩伊勒伊",
+"team": "黄蜂",
+"points": 0,
+"rebounds": 1,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+}
+]
+},
+{
+"away": {
+"abbr": "MIL",
+"cn": "雄鹿",
+"score": "111",
+"record": "5-30",
+"winner": false,
+"leaders": [
+{
+"name": "韦雷",
+"points": 29
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "韦雷",
+"value": 29,
+"display": "29"
+}
+],
+"rebounds": [
+{
+"name": "韦雷",
+"value": 13,
+"display": "13"
+}
+],
+"assists": [
+{
+"name": "德伊恩格",
+"value": 8,
+"display": "8"
+}
+]
+},
+"rating_lines": {
+"韦雷": {
+"points": 29,
+"rebounds": 13
+}
+},
+"team_rebounds": 41,
+"bench_points": 29
+},
+"home": {
+"abbr": "ATL",
+"cn": "老鹰",
+"score": "128",
+"record": "20-13",
+"winner": true,
+"leaders": [
+{
+"name": "沃克",
+"points": 32
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "沃克",
+"value": 32,
+"display": "32"
+}
+],
+"rebounds": [
+{
+"name": "戴森·丹尼尔斯",
+"value": 11,
+"display": "11"
+}
+],
+"assists": [
+{
+"name": "沃克",
+"value": 9,
+"display": "9"
+}
+]
+},
+"rating_lines": {
+"沃克": {
+"points": 32,
+"assists": 9
+}
+},
+"team_rebounds": 49,
+"bench_points": 45
+},
+"event_id": "401910227",
+"detail": "Final",
+"date_utc": null,
+"story": {},
+"boxscore_lines": [
+{
+"name": "纳恩克",
+"team": "雄鹿",
+"points": 5,
+"rebounds": 4,
+"assists": 4,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "韦雷",
+"team": "雄鹿",
+"points": 29,
+"rebounds": 13,
+"assists": 4,
+"blocks": 2,
+"steals": 1,
+"turnovers": 3,
+"shooting": "18投12中"
+},
+{
+"name": "希罗",
+"team": "雄鹿",
+"points": 13,
+"rebounds": 3,
+"assists": 6,
+"blocks": 0,
+"steals": 1,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "AJ·格林",
+"team": "雄鹿",
+"points": 9,
+"rebounds": 3,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "布尔伊斯",
+"team": "雄鹿",
+"points": 26,
+"rebounds": 3,
+"assists": 5,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": "17投10中"
+},
+{
+"name": "德伊恩格",
+"team": "雄鹿",
+"points": 3,
+"rebounds": 7,
+"assists": 8,
+"blocks": 1,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "阿梅恩特",
+"team": "雄鹿",
+"points": 17,
+"rebounds": 3,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "马尔科维克",
+"team": "雄鹿",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "西马斯",
+"team": "雄鹿",
+"points": 0,
+"rebounds": 1,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "尔伊阿恩",
+"team": "雄鹿",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "杰库克奥尼斯",
+"team": "雄鹿",
+"points": 9,
+"rebounds": 4,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "奥孔古",
+"team": "老鹰",
+"points": 13,
+"rebounds": 9,
+"assists": 3,
+"blocks": 1,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "沃克",
+"team": "老鹰",
+"points": 32,
+"rebounds": 5,
+"assists": 9,
+"blocks": 0,
+"steals": 1,
+"turnovers": 2,
+"shooting": "18投10中"
+},
+{
+"name": "多尔特",
+"team": "老鹰",
+"points": 16,
+"rebounds": 4,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "戴森·丹尼尔斯",
+"team": "老鹰",
+"points": 10,
+"rebounds": 11,
+"assists": 4,
+"blocks": 0,
+"steals": 7,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "弗勒米恩格斯",
+"team": "老鹰",
+"points": 12,
+"rebounds": 5,
+"assists": 7,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "基斯佩尔特",
+"team": "老鹰",
+"points": 14,
+"rebounds": 5,
+"assists": 3,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "韦尔索恩",
+"team": "老鹰",
+"points": 11,
+"rebounds": 1,
+"assists": 2,
+"blocks": 1,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "埃杰奥弗尔",
+"team": "老鹰",
+"points": 7,
+"rebounds": 9,
+"assists": 1,
+"blocks": 1,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "麦科勒姆",
+"team": "老鹰",
+"points": 13,
+"rebounds": 0,
+"assists": 5,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+}
+]
+},
+{
+"away": {
+"abbr": "LAC",
+"cn": "快船",
+"score": "123",
+"record": "6-27",
+"winner": false,
+"leaders": [
+{
+"name": "加兰",
+"points": 23
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "加兰",
+"value": 23,
+"display": "23"
+}
+],
+"rebounds": [
+{
+"name": "恩伊德尔哈乌塞尔",
+"value": 9,
+"display": "9"
+}
+],
+"assists": [
+{
+"name": "韦格勒尔",
+"value": 6,
+"display": "6"
+}
+]
+},
+"rating_lines": {
+"恩伊德尔哈乌塞尔": {
+"points": 21,
+"rebounds": 9
+}
+},
+"team_rebounds": 36,
+"bench_points": 71
+},
+"home": {
+"abbr": "CLE",
+"cn": "骑士",
+"score": "135",
+"record": "16-18",
+"winner": true,
+"leaders": [
+{
+"name": "米切尔",
+"points": 42
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "米切尔",
+"value": 42,
+"display": "42"
+}
+],
+"rebounds": [
+{
+"name": "莫布利",
+"value": 10,
+"display": "10"
+}
+],
+"assists": [
+{
+"name": "米切尔",
+"value": 9,
+"display": "9"
+}
+]
+},
+"rating_lines": {
+"米切尔": {
+"points": 42,
+"assists": 9
+}
+},
+"team_rebounds": 42,
+"bench_points": 28
+},
+"event_id": "401910228",
+"detail": "Final",
+"date_utc": null,
+"story": {},
+"boxscore_lines": [
+{
+"name": "阿隆·戈登",
+"team": "快船",
+"points": 7,
+"rebounds": 6,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "英格拉姆",
+"team": "快船",
+"points": 10,
+"rebounds": 5,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "布鲁克·洛佩斯",
+"team": "快船",
+"points": 9,
+"rebounds": 4,
+"assists": 0,
+"blocks": 2,
+"steals": 1,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "加兰",
+"team": "快船",
+"points": 23,
+"rebounds": 1,
+"assists": 4,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "萨恩德尔斯",
+"team": "快船",
+"points": 3,
+"rebounds": 2,
+"assists": 2,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "以赛亚·杰克逊",
+"team": "快船",
+"points": 4,
+"rebounds": 3,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "恩伊德尔哈乌塞尔",
+"team": "快船",
+"points": 21,
+"rebounds": 9,
+"assists": 1,
+"blocks": 1,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "马克斯·斯特鲁斯",
+"team": "快船",
+"points": 12,
+"rebounds": 3,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "皮克特",
+"team": "快船",
+"points": 8,
+"rebounds": 0,
+"assists": 3,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "克里斯蒂",
+"team": "快船",
+"points": 3,
+"rebounds": 0,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "迪克",
+"team": "快船",
+"points": 8,
+"rebounds": 2,
+"assists": 2,
+"blocks": 0,
+"steals": 1,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "韦格勒尔",
+"team": "快船",
+"points": 15,
+"rebounds": 1,
+"assists": 6,
+"blocks": 0,
+"steals": 2,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "阿伦",
+"team": "骑士",
+"points": 17,
+"rebounds": 7,
+"assists": 0,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "莫布利",
+"team": "骑士",
+"points": 21,
+"rebounds": 10,
+"assists": 4,
+"blocks": 3,
+"steals": 2,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "哈登",
+"team": "骑士",
+"points": 19,
+"rebounds": 3,
+"assists": 6,
+"blocks": 0,
+"steals": 1,
+"turnovers": 4,
+"shooting": ""
+},
+{
+"name": "米切尔",
+"team": "骑士",
+"points": 42,
+"rebounds": 3,
+"assists": 9,
+"blocks": 0,
+"steals": 2,
+"turnovers": 3,
+"shooting": "26投16中"
+},
+{
+"name": "梅里尔",
+"team": "骑士",
+"points": 8,
+"rebounds": 6,
+"assists": 3,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "赫兹恩杰",
+"team": "骑士",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "科比",
+"team": "骑士",
+"points": 2,
+"rebounds": 2,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "韦特索恩",
+"team": "骑士",
+"points": 7,
+"rebounds": 4,
+"assists": 1,
+"blocks": 2,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "波特",
+"team": "骑士",
+"points": 5,
+"rebounds": 4,
+"assists": 4,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "普罗克托尔",
+"team": "骑士",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "托马斯",
+"team": "骑士",
+"points": 14,
+"rebounds": 3,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+}
+]
+},
+{
+"away": {
+"abbr": "ORL",
+"cn": "魔术",
+"score": "135",
+"record": "18-15",
+"winner": true,
+"leaders": [
+{
+"name": "贝恩",
+"points": 22
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "贝恩",
+"value": 22,
+"display": "22"
+}
+],
+"rebounds": [
+{
+"name": "武切维奇",
+"value": 9,
+"display": "9"
+}
+],
+"assists": [
+{
+"name": "萨格斯",
+"value": 13,
+"display": "13"
+}
+]
+},
+"rating_lines": {
+"武切维奇": {
+"points": 13,
+"rebounds": 9
+}
+},
+"team_rebounds": 41,
+"bench_points": 65
+},
+"home": {
+"abbr": "IND",
+"cn": "步行者",
+"score": "110",
+"record": "15-19",
+"winner": false,
+"leaders": [
+{
+"name": "内史密斯",
+"points": 20
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "内史密斯",
+"value": 20,
+"display": "20"
+}
+],
+"rebounds": [
+{
+"name": "祖巴茨",
+"value": 10,
+"display": "10"
+}
+],
+"assists": [
+{
+"name": "内姆哈德",
+"value": 5,
+"display": "5"
+}
+]
+},
+"rating_lines": {
+"内史密斯": {
+"points": 20
+}
+},
+"team_rebounds": 35,
+"bench_points": 53
+},
+"event_id": "401910229",
+"detail": "Final",
+"date_utc": null,
+"story": {},
+"boxscore_lines": [
+{
+"name": "达席尔瓦",
+"team": "魔术",
+"points": 11,
+"rebounds": 2,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "武切维奇",
+"team": "魔术",
+"points": 13,
+"rebounds": 9,
+"assists": 4,
+"blocks": 1,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "小温德尔·卡特",
+"team": "魔术",
+"points": 16,
+"rebounds": 5,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "贝恩",
+"team": "魔术",
+"points": 22,
+"rebounds": 2,
+"assists": 3,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "萨格斯",
+"team": "魔术",
+"points": 8,
+"rebounds": 4,
+"assists": 13,
+"blocks": 0,
+"steals": 1,
+"turnovers": 4,
+"shooting": ""
+},
+{
+"name": "克伊恩",
+"team": "魔术",
+"points": 16,
+"rebounds": 5,
+"assists": 2,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "克斯特勒托恩",
+"team": "魔术",
+"points": 4,
+"rebounds": 1,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "卡特",
+"team": "魔术",
+"points": 3,
+"rebounds": 1,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "波特",
+"team": "魔术",
+"points": 15,
+"rebounds": 3,
+"assists": 8,
+"blocks": 0,
+"steals": 1,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "莫拉勒斯",
+"team": "魔术",
+"points": 0,
+"rebounds": 0,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "安东尼·布莱克",
+"team": "魔术",
+"points": 17,
+"rebounds": 7,
+"assists": 1,
+"blocks": 0,
+"steals": 3,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "里奇尔德索恩",
+"team": "魔术",
+"points": 10,
+"rebounds": 2,
+"assists": 3,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "西亚卡姆",
+"team": "步行者",
+"points": 9,
+"rebounds": 4,
+"assists": 3,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "祖巴茨",
+"team": "步行者",
+"points": 13,
+"rebounds": 10,
+"assists": 4,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "乌布雷",
+"team": "步行者",
+"points": 9,
+"rebounds": 3,
+"assists": 0,
+"blocks": 0,
+"steals": 2,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "内姆哈德",
+"team": "步行者",
+"points": 6,
+"rebounds": 4,
+"assists": 5,
+"blocks": 0,
+"steals": 1,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "内史密斯",
+"team": "步行者",
+"points": 20,
+"rebounds": 1,
+"assists": 3,
+"blocks": 0,
+"steals": 0,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "纳恩克",
+"team": "步行者",
+"points": 3,
+"rebounds": 1,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "托平",
+"team": "步行者",
+"points": 4,
+"rebounds": 4,
+"assists": 3,
+"blocks": 1,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "斯拉韦索恩",
+"team": "步行者",
+"points": 8,
+"rebounds": 3,
+"assists": 3,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "沃克",
+"team": "步行者",
+"points": 6,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "胡弗",
+"team": "步行者",
+"points": 3,
+"rebounds": 1,
+"assists": 1,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "马克内尔",
+"team": "步行者",
+"points": 14,
+"rebounds": 2,
+"assists": 2,
+"blocks": 1,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "韦斯勒伊",
+"team": "步行者",
+"points": 13,
+"rebounds": 2,
+"assists": 2,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "史密斯",
+"team": "步行者",
+"points": 0,
+"rebounds": 0,
+"assists": 4,
+"blocks": 0,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "弗尔夫伊",
+"team": "步行者",
+"points": 2,
+"rebounds": 0,
+"assists": 2,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+}
+]
+},
+{
+"away": {
+"abbr": "DEN",
+"cn": "掘金",
+"score": "123",
+"record": "19-13",
+"winner": true,
+"leaders": [
+{
+"name": "默里",
+"points": 32
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "默里",
+"value": 32,
+"display": "32"
+}
+],
+"rebounds": [
+{
+"name": "约基奇",
+"value": 10,
+"display": "10"
+}
+],
+"assists": [
+{
+"name": "默里",
+"value": 8,
+"display": "8"
+}
+]
+},
+"rating_lines": {
+"卡梅伦·约翰逊": {
+"points": 27,
+"assists": 6
+}
+},
+"team_rebounds": 39,
+"bench_points": 25
+},
+"home": {
+"abbr": "MIN",
+"cn": "森林狼",
+"score": "114",
+"record": "22-13",
+"winner": false,
+"leaders": [
+{
+"name": "拉梅洛·鲍尔",
+"points": 23
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "拉梅洛·鲍尔",
+"value": 23,
+"display": "23"
+}
+],
+"rebounds": [
+{
+"name": "戈贝尔",
+"value": 16,
+"display": "16"
+}
+],
+"assists": [
+{
+"name": "科迪·威廉姆斯",
+"value": 5,
+"display": "5"
+}
+]
+},
+"rating_lines": {
+"戈贝尔": {
+"points": 20,
+"rebounds": 16,
+"blocks": 4
+}
+},
+"team_rebounds": 52,
+"bench_points": 19
+},
+"event_id": "401910230",
+"detail": "Final",
+"date_utc": null,
+"story": {},
+"boxscore_lines": [
+{
+"name": "卡梅伦·约翰逊",
+"team": "掘金",
+"points": 27,
+"rebounds": 5,
+"assists": 6,
+"blocks": 0,
+"steals": 2,
+"turnovers": 0,
+"shooting": "13投8中"
+},
+{
+"name": "约基奇",
+"team": "掘金",
+"points": 19,
+"rebounds": 10,
+"assists": 3,
+"blocks": 0,
+"steals": 2,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "杜恩",
+"team": "掘金",
+"points": 4,
+"rebounds": 4,
+"assists": 7,
+"blocks": 2,
+"steals": 3,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "默里",
+"team": "掘金",
+"points": 32,
+"rebounds": 4,
+"assists": 8,
+"blocks": 0,
+"steals": 1,
+"turnovers": 6,
+"shooting": "24投11中"
+},
+{
+"name": "布劳恩",
+"team": "掘金",
+"points": 16,
+"rebounds": 6,
+"assists": 2,
+"blocks": 2,
+"steals": 2,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "巴格勒伊",
+"team": "掘金",
+"points": 6,
+"rebounds": 6,
+"assists": 1,
+"blocks": 2,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "霍普基恩斯",
+"team": "掘金",
+"points": 1,
+"rebounds": 2,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "斯特拉韦斯尔",
+"team": "掘金",
+"points": 16,
+"rebounds": 2,
+"assists": 0,
+"blocks": 0,
+"steals": 3,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "内姆哈德",
+"team": "掘金",
+"points": 2,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "麦克丹尼尔斯",
+"team": "森林狼",
+"points": 16,
+"rebounds": 4,
+"assists": 5,
+"blocks": 0,
+"steals": 2,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "科迪·威廉姆斯",
+"team": "森林狼",
+"points": 19,
+"rebounds": 3,
+"assists": 5,
+"blocks": 0,
+"steals": 1,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "戈贝尔",
+"team": "森林狼",
+"points": 20,
+"rebounds": 16,
+"assists": 4,
+"blocks": 4,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "多苏恩穆",
+"team": "森林狼",
+"points": 17,
+"rebounds": 7,
+"assists": 3,
+"blocks": 0,
+"steals": 3,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "拉梅洛·鲍尔",
+"team": "森林狼",
+"points": 23,
+"rebounds": 3,
+"assists": 4,
+"blocks": 0,
+"steals": 3,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "尔伊勒斯",
+"team": "森林狼",
+"points": 5,
+"rebounds": 3,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "布尔乌梅",
+"team": "森林狼",
+"points": 6,
+"rebounds": 8,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "埃维恩斯",
+"team": "森林狼",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "迪维恩克恩兹",
+"team": "森林狼",
+"points": 3,
+"rebounds": 1,
+"assists": 4,
+"blocks": 0,
+"steals": 0,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "普李恩",
+"team": "森林狼",
+"points": 5,
+"rebounds": 7,
+"assists": 5,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+}
+]
+},
+{
+"away": {
+"abbr": "BKN",
+"cn": "篮网",
+"score": "129",
+"record": "13-21",
+"winner": true,
+"leaders": [
+{
+"name": "特雷·墨菲",
+"points": 23
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "特雷·墨菲",
+"value": 23,
+"display": "23"
+}
+],
+"rebounds": [
+{
+"name": "夏普",
+"value": 9,
+"display": "9"
+}
+],
+"assists": [
+{
+"name": "兰德尔",
+"value": 5,
+"display": "5"
+}
+]
+},
+"rating_lines": {
+"特雷·墨菲": {
+"points": 23
+}
+},
+"team_rebounds": 34,
+"bench_points": 46
+},
+"home": {
+"abbr": "SAC",
+"cn": "国王",
+"score": "105",
+"record": "4-28",
+"winner": false,
+"leaders": [
+{
+"name": "拉文",
+"points": 29
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "拉文",
+"value": 29,
+"display": "29"
+}
+],
+"rebounds": [
+{
+"name": "克尔德韦尔",
+"value": 8,
+"display": "8"
+}
+],
+"assists": [
+{
+"name": "小达里厄斯·埃卡夫",
+"value": 5,
+"display": "5"
+}
+]
+},
+"rating_lines": {
+"拉文": {
+"points": 29,
+"rebounds": 6
+}
+},
+"team_rebounds": 47,
+"bench_points": 35
+},
+"event_id": "401910231",
+"detail": "Final",
+"date_utc": null,
+"story": {},
+"boxscore_lines": [
+{
+"name": "兰德尔",
+"team": "篮网",
+"points": 19,
+"rebounds": 5,
+"assists": 5,
+"blocks": 1,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "特雷·墨菲",
+"team": "篮网",
+"points": 23,
+"rebounds": 4,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "韦尔弗",
+"team": "篮网",
+"points": 15,
+"rebounds": 5,
+"assists": 3,
+"blocks": 0,
+"steals": 2,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "夏普",
+"team": "篮网",
+"points": 7,
+"rebounds": 9,
+"assists": 5,
+"blocks": 4,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "布朗",
+"team": "篮网",
+"points": 19,
+"rebounds": 0,
+"assists": 4,
+"blocks": 0,
+"steals": 2,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "米诺特",
+"team": "篮网",
+"points": 0,
+"rebounds": 1,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "内尔索恩",
+"team": "篮网",
+"points": 6,
+"rebounds": 4,
+"assists": 2,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "克洛尼",
+"team": "篮网",
+"points": 3,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "杰费尔索恩",
+"team": "篮网",
+"points": 6,
+"rebounds": 1,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "泰勒·比洛多",
+"team": "篮网",
+"points": 4,
+"rebounds": 1,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "瓦格纳",
+"team": "篮网",
+"points": 6,
+"rebounds": 1,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "普尔",
+"team": "篮网",
+"points": 8,
+"rebounds": 0,
+"assists": 4,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "埃利斯",
+"team": "篮网",
+"points": 0,
+"rebounds": 2,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "德米恩",
+"team": "篮网",
+"points": 13,
+"rebounds": 1,
+"assists": 3,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "萨博尼斯",
+"team": "国王",
+"points": 8,
+"rebounds": 7,
+"assists": 3,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "阿奇乌韦",
+"team": "国王",
+"points": 2,
+"rebounds": 5,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "基根·默里",
+"team": "国王",
+"points": 6,
+"rebounds": 4,
+"assists": 1,
+"blocks": 2,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "拉文",
+"team": "国王",
+"points": 29,
+"rebounds": 6,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 2,
+"shooting": "16投11中"
+},
+{
+"name": "小达里厄斯·埃卡夫",
+"team": "国王",
+"points": 25,
+"rebounds": 2,
+"assists": 5,
+"blocks": 0,
+"steals": 0,
+"turnovers": 4,
+"shooting": "23投10中"
+},
+{
+"name": "卡拉巴恩",
+"team": "国王",
+"points": 11,
+"rebounds": 4,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "莫格博",
+"team": "国王",
+"points": 2,
+"rebounds": 1,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "克尔德韦尔",
+"team": "国王",
+"points": 0,
+"rebounds": 8,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "拉伊纳乌德",
+"team": "国王",
+"points": 8,
+"rebounds": 7,
+"assists": 3,
+"blocks": 0,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "蒙克",
+"team": "国王",
+"points": 10,
+"rebounds": 1,
+"assists": 2,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "普洛韦德恩",
+"team": "国王",
+"points": 2,
+"rebounds": 1,
+"assists": 1,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "佩杜拉",
+"team": "国王",
+"points": 2,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "什尔普",
+"team": "国王",
+"points": 0,
+"rebounds": 1,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+}
+]
+},
+{
+"away": {
+"abbr": "LAL",
+"cn": "湖人",
+"score": "116",
+"record": "26-8",
+"winner": true,
+"leaders": [
+{
+"name": "东契奇",
+"points": 36
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "东契奇",
+"value": 36,
+"display": "36"
+}
+],
+"rebounds": [
+{
+"name": "东契奇",
+"value": 8,
+"display": "8"
+}
+],
+"assists": [
+{
+"name": "东契奇",
+"value": 11,
+"display": "11"
+}
+]
+},
+"rating_lines": {
+"东契奇": {
+"points": 36,
+"rebounds": 8,
+"assists": 11
+}
+},
+"team_rebounds": 35,
+"bench_points": 22
+},
+"home": {
+"abbr": "NO",
+"cn": "鹈鹕",
+"score": "111",
+"record": "8-28",
+"winner": false,
+"leaders": [
+{
+"name": "费尔斯",
+"points": 27
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "费尔斯",
+"value": 27,
+"display": "27"
+}
+],
+"rebounds": [
+{
+"name": "奎伊恩",
+"value": 10,
+"display": "10"
+}
+],
+"assists": [
+{
+"name": "马克戈韦恩斯",
+"value": 5,
+"display": "5"
+}
+]
+},
+"rating_lines": {
+"费尔斯": {
+"points": 27,
+"rebounds": 6,
+"steals": 5
+}
+},
+"team_rebounds": 44,
+"bench_points": 37
+},
+"event_id": "401910232",
+"detail": "Final",
+"date_utc": null,
+"story": {},
+"boxscore_lines": [
+{
+"name": "拉拉维阿",
+"team": "湖人",
+"points": 16,
+"rebounds": 4,
+"assists": 0,
+"blocks": 2,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "克乌佩尔",
+"team": "湖人",
+"points": 6,
+"rebounds": 7,
+"assists": 1,
+"blocks": 1,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "塞布尔",
+"team": "湖人",
+"points": 3,
+"rebounds": 1,
+"assists": 1,
+"blocks": 0,
+"steals": 5,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "东契奇",
+"team": "湖人",
+"points": 36,
+"rebounds": 8,
+"assists": 11,
+"blocks": 0,
+"steals": 1,
+"turnovers": 4,
+"shooting": "27投13中"
+},
+{
+"name": "里夫斯",
+"team": "湖人",
+"points": 33,
+"rebounds": 3,
+"assists": 8,
+"blocks": 0,
+"steals": 2,
+"turnovers": 5,
+"shooting": "15投8中、13罚13中"
+},
+{
+"name": "尔乌内伊",
+"team": "湖人",
+"points": 0,
+"rebounds": 1,
+"assists": 0,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "维恩德尔比尔特",
+"team": "湖人",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "马穆克拉什维李",
+"team": "湖人",
+"points": 2,
+"rebounds": 2,
+"assists": 2,
+"blocks": 1,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "扎伊尔·威廉姆斯",
+"team": "湖人",
+"points": 0,
+"rebounds": 3,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "斯伊罗",
+"team": "湖人",
+"points": 4,
+"rebounds": 2,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "塞克斯顿",
+"team": "湖人",
+"points": 4,
+"rebounds": 4,
+"assists": 0,
+"blocks": 0,
+"steals": 1,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "格莱姆斯",
+"team": "湖人",
+"points": 12,
+"rebounds": 0,
+"assists": 3,
+"blocks": 1,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "韦特弗尔德",
+"team": "鹈鹕",
+"points": 2,
+"rebounds": 4,
+"assists": 0,
+"blocks": 1,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "奎伊恩",
+"team": "鹈鹕",
+"points": 20,
+"rebounds": 10,
+"assists": 2,
+"blocks": 1,
+"steals": 2,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "杰伦·格林",
+"team": "鹈鹕",
+"points": 24,
+"rebounds": 2,
+"assists": 0,
+"blocks": 1,
+"steals": 0,
+"turnovers": 7,
+"shooting": ""
+},
+{
+"name": "马克戈韦恩斯",
+"team": "鹈鹕",
+"points": 1,
+"rebounds": 6,
+"assists": 5,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "费尔斯",
+"team": "鹈鹕",
+"points": 27,
+"rebounds": 6,
+"assists": 4,
+"blocks": 0,
+"steals": 5,
+"turnovers": 1,
+"shooting": "22投12中"
+},
+{
+"name": "贝伊",
+"team": "鹈鹕",
+"points": 13,
+"rebounds": 6,
+"assists": 0,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "马特科维克",
+"team": "鹈鹕",
+"points": 0,
+"rebounds": 1,
+"assists": 0,
+"blocks": 1,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "米西",
+"team": "鹈鹕",
+"points": 2,
+"rebounds": 2,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "曼恩",
+"team": "鹈鹕",
+"points": 2,
+"rebounds": 2,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "马瑟林",
+"team": "鹈鹕",
+"points": 20,
+"rebounds": 5,
+"assists": 4,
+"blocks": 0,
+"steals": 2,
+"turnovers": 2,
+"shooting": ""
+}
+]
+},
+{
+"away": {
+"abbr": "MIA",
+"cn": "热火",
+"score": "109",
+"record": "20-14",
+"winner": false,
+"leaders": [
+{
+"name": "字母哥",
+"points": 27
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "字母哥",
+"value": 27,
+"display": "27"
+}
+],
+"rebounds": [
+{
+"name": "字母哥",
+"value": 13,
+"display": "13"
+}
+],
+"assists": [
+{
+"name": "字母哥",
+"value": 8,
+"display": "8"
+}
+]
+},
+"rating_lines": {
+"字母哥": {
+"points": 27,
+"rebounds": 13,
+"assists": 8
+}
+},
+"team_rebounds": 40,
+"bench_points": 32
+},
+"home": {
+"abbr": "OKC",
+"cn": "雷霆",
+"score": "114",
+"record": "20-14",
+"winner": true,
+"leaders": [
+{
+"name": "亚历山大",
+"points": 40
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "亚历山大",
+"value": 40,
+"display": "40"
+}
+],
+"rebounds": [
+{
+"name": "威廉姆斯",
+"value": 8,
+"display": "8"
+}
+],
+"assists": [
+{
+"name": "亚历山大",
+"value": 7,
+"display": "7"
+}
+]
+},
+"rating_lines": {
+"亚历山大": {
+"points": 40,
+"assists": 7
+}
+},
+"team_rebounds": 37,
+"bench_points": 33
+},
+"event_id": "401910233",
+"detail": "Final",
+"date_utc": null,
+"story": {},
+"boxscore_lines": [
+{
+"name": "字母哥",
+"team": "热火",
+"points": 27,
+"rebounds": 13,
+"assists": 8,
+"blocks": 1,
+"steals": 0,
+"turnovers": 5,
+"shooting": "18投8中、16罚10中"
+},
+{
+"name": "格尔德内尔",
+"team": "热火",
+"points": 11,
+"rebounds": 7,
+"assists": 0,
+"blocks": 1,
+"steals": 0,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "阿德巴约",
+"team": "热火",
+"points": 18,
+"rebounds": 6,
+"assists": 3,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "汤普森",
+"team": "热火",
+"points": 9,
+"rebounds": 1,
+"assists": 1,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "米切尔",
+"team": "热火",
+"points": 12,
+"rebounds": 3,
+"assists": 7,
+"blocks": 2,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "弗恩特奇奥",
+"team": "热火",
+"points": 0,
+"rebounds": 2,
+"assists": 0,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "杰维克",
+"team": "热火",
+"points": 4,
+"rebounds": 5,
+"assists": 4,
+"blocks": 2,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "拉尔索恩",
+"team": "热火",
+"points": 11,
+"rebounds": 1,
+"assists": 0,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "克恩韦尔",
+"team": "热火",
+"points": 17,
+"rebounds": 2,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "哈尔滕施泰因",
+"team": "雷霆",
+"points": 0,
+"rebounds": 5,
+"assists": 5,
+"blocks": 1,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "马拉",
+"team": "雷霆",
+"points": 6,
+"rebounds": 7,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "克鲁索",
+"team": "雷霆",
+"points": 11,
+"rebounds": 2,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "亚历山大",
+"team": "雷霆",
+"points": 40,
+"rebounds": 2,
+"assists": 7,
+"blocks": 0,
+"steals": 1,
+"turnovers": 3,
+"shooting": "30投12中、16罚14中"
+},
+{
+"name": "麦凯恩",
+"team": "雷霆",
+"points": 24,
+"rebounds": 6,
+"assists": 3,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "杰林·威廉姆斯",
+"team": "雷霆",
+"points": 3,
+"rebounds": 3,
+"assists": 0,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "威廉姆斯",
+"team": "雷霆",
+"points": 14,
+"rebounds": 8,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "普伊维伊",
+"team": "雷霆",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "托皮克",
+"team": "雷霆",
+"points": 4,
+"rebounds": 3,
+"assists": 4,
+"blocks": 0,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "斯蒂尔特兹",
+"team": "雷霆",
+"points": 12,
+"rebounds": 1,
+"assists": 2,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+}
+]
+},
+{
+"away": {
+"abbr": "NY",
+"cn": "尼克斯",
+"score": "102",
+"record": "17-17",
+"winner": false,
+"leaders": [
+{
+"name": "唐斯",
+"points": 24
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "唐斯",
+"value": 24,
+"display": "24"
+}
+],
+"rebounds": [
+{
+"name": "唐斯",
+"value": 20,
+"display": "20"
+}
+],
+"assists": [
+{
+"name": "布伦森",
+"value": 6,
+"display": "6"
+}
+]
+},
+"rating_lines": {
+"唐斯": {
+"points": 24,
+"rebounds": 20
+}
+},
+"team_rebounds": 35,
+"bench_points": 18
+},
+"home": {
+"abbr": "PHX",
+"cn": "太阳",
+"score": "121",
+"record": "18-16",
+"winner": true,
+"leaders": [
+{
+"name": "布克",
+"points": 37
+}
+],
+"stat_leaders": {
+"points": [
+{
+"name": "布克",
+"value": 37,
+"display": "37"
+}
+],
+"rebounds": [
+{
+"name": "伊格德罗",
+"value": 8,
+"display": "8"
+}
+],
+"assists": [
+{
+"name": "布克",
+"value": 9,
+"display": "9"
+}
+]
+},
+"rating_lines": {
+"布克": {
+"points": 37,
+"rebounds": 6,
+"assists": 9
+}
+},
+"team_rebounds": 48,
+"bench_points": 55
+},
+"event_id": "401910234",
+"detail": "Final",
+"date_utc": null,
+"story": {},
+"boxscore_lines": [
+{
+"name": "德德伊特",
+"team": "尼克斯",
+"points": 12,
+"rebounds": 1,
+"assists": 2,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "唐斯",
+"team": "尼克斯",
+"points": 24,
+"rebounds": 20,
+"assists": 3,
+"blocks": 2,
+"steals": 2,
+"turnovers": 6,
+"shooting": ""
+},
+{
+"name": "哈特",
+"team": "尼克斯",
+"points": 9,
+"rebounds": 2,
+"assists": 3,
+"blocks": 0,
+"steals": 3,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "布里奇斯",
+"team": "尼克斯",
+"points": 15,
+"rebounds": 1,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "布伦森",
+"team": "尼克斯",
+"points": 24,
+"rebounds": 2,
+"assists": 6,
+"blocks": 1,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "克内奇特",
+"team": "尼克斯",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "德拉蒙德",
+"team": "尼克斯",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "韦塞马恩",
+"team": "尼克斯",
+"points": 11,
+"rebounds": 7,
+"assists": 0,
+"blocks": 1,
+"steals": 0,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "克拉尔克索恩",
+"team": "尼克斯",
+"points": 3,
+"rebounds": 1,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "阿尔维拉多",
+"team": "尼克斯",
+"points": 4,
+"rebounds": 1,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 1,
+"shooting": ""
+},
+{
+"name": "科勒克",
+"team": "尼克斯",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "迈尔斯·布里奇斯",
+"team": "太阳",
+"points": 12,
+"rebounds": 5,
+"assists": 5,
+"blocks": 0,
+"steals": 2,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "杜恩",
+"team": "太阳",
+"points": 9,
+"rebounds": 6,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "马卢阿奇",
+"team": "太阳",
+"points": 0,
+"rebounds": 5,
+"assists": 2,
+"blocks": 1,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "布克",
+"team": "太阳",
+"points": 37,
+"rebounds": 6,
+"assists": 9,
+"blocks": 0,
+"steals": 0,
+"turnovers": 2,
+"shooting": "24投12中、12罚11中"
+},
+{
+"name": "吉勒斯普伊",
+"team": "太阳",
+"points": 8,
+"rebounds": 3,
+"assists": 4,
+"blocks": 0,
+"steals": 2,
+"turnovers": 3,
+"shooting": ""
+},
+{
+"name": "蒂梅",
+"team": "太阳",
+"points": 0,
+"rebounds": 2,
+"assists": 1,
+"blocks": 0,
+"steals": 1,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "伊格德罗",
+"team": "太阳",
+"points": 14,
+"rebounds": 8,
+"assists": 2,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "弗勒米恩格",
+"team": "太阳",
+"points": 5,
+"rebounds": 3,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 2,
+"shooting": ""
+},
+{
+"name": "尔伊斯",
+"team": "太阳",
+"points": 1,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "肯纳德",
+"team": "太阳",
+"points": 5,
+"rebounds": 2,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "格乌德韦恩",
+"team": "太阳",
+"points": 14,
+"rebounds": 4,
+"assists": 3,
+"blocks": 0,
+"steals": 2,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "布奥伊伊",
+"team": "太阳",
+"points": 16,
+"rebounds": 4,
+"assists": 1,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+},
+{
+"name": "斯佩恩克尔",
+"team": "太阳",
+"points": 0,
+"rebounds": 0,
+"assists": 0,
+"blocks": 0,
+"steals": 0,
+"turnovers": 0,
+"shooting": ""
+}
+]
+}
+]
